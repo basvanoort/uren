@@ -7,6 +7,9 @@
 //   backup-koppel { access_token, locationid } -> status          koppelt pCloud en maakt meteen een back-up
 //   backup-status | backup-nu | backup-ontkoppel  -> status
 //   backup-alle                   (alleen de nachtelijke taak, met de sleutel uit tabel systeem)
+//   push-sleutel  -> { sleutel }   publieke VAPID-sleutel om meldingen aan te zetten
+//   push-test     -> { bericht }   stuurt een testmelding naar je eigen apparaten
+//   push-klok { user_id }         (alleen de databasetrigger bij in- en uitklokken)
 // Elk antwoord heeft een veld "bericht" dat een opdracht direct kan tonen of voorlezen.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -16,6 +19,7 @@ import {
   type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
 } from "./logica.ts";
 import { controleerToken, MAP, PCLOUD_HOSTS, zetBackup } from "./pcloud.ts";
+import { maakVapidSleutels, stuurPush, type VapidSleutels } from "./webpush.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -202,7 +206,61 @@ async function backupActie(userId: string, actie: string, body: Record<string, u
   return { bericht: "", ...(await backupStatus(userId)) };
 }
 
-// De nachtelijke taak (pg_cron) stuurt de sleutel uit tabel systeem mee.
+// ---------- meldingen (Web Push) ----------
+
+const PUSH_AFZENDER = "https://basvanoort.github.io/uren/";
+
+// Het VAPID-sleutelpaar wordt bij het eerste gebruik hier gemaakt en in tabel systeem bewaard,
+// zodat de privésleutel nooit in de code of buiten de database terechtkomt.
+async function vapid(): Promise<VapidSleutels> {
+  const lees = async () => {
+    const { data } = await db.from("systeem").select("waarde").eq("naam", "vapid").maybeSingle();
+    return data ? JSON.parse(data.waarde) as VapidSleutels : null;
+  };
+  const bestaand = await lees();
+  if (bestaand) return bestaand;
+  const nieuw = await maakVapidSleutels();
+  await db.from("systeem").upsert({ naam: "vapid", waarde: JSON.stringify(nieuw) }, { onConflict: "naam", ignoreDuplicates: true });
+  return (await lees())!;
+}
+
+const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+
+async function klokBericht(userId: string) {
+  const { data: lopend } = await db.from("entries").select("start, verdeling(projecten(naam, klanten(naam)))")
+    .eq("user_id", userId).is("eind", null).not("start", "is", null).maybeSingle();
+  if (lopend) {
+    // deno-lint-ignore no-explicit-any
+    const proj = (lopend.verdeling ?? []).map((v: any) => `${v.projecten?.klanten?.naam} · ${v.projecten?.naam}`).join(", ");
+    return { loopt: true, titel: "Klok loopt", tekst: `Sinds ${uurLokaal(lopend.start)}${proj ? ` · ${proj}` : ""}` };
+  }
+  const vandaag = nuLokaal().datum;
+  const { data: rijen } = await db.from("entries").select("type, start, eind, duur_min, pauze_min")
+    .eq("user_id", userId).eq("datum", vandaag).eq("type", "werk");
+  let min = 0;
+  for (const e of rijen ?? []) {
+    min += e.start && e.eind
+      ? Math.max(0, Math.round((new Date(e.eind).getTime() - new Date(e.start).getTime()) / 60000) - (e.pauze_min ?? 0))
+      : (e.duur_min ?? 0);
+  }
+  return { loopt: false, titel: "Klok gestopt", tekst: `Vandaag gewerkt: ${hhmm(min)}` };
+}
+
+async function stuurNaarApparaten(userId: string, bericht: Record<string, unknown>) {
+  const { data: abonnementen } = await db.from("push_abonnementen").select("id, endpoint, p256dh, auth").eq("user_id", userId);
+  const sleutels = await vapid();
+  let verstuurd = 0;
+  for (const ab of abonnementen ?? []) {
+    try {
+      if (await stuurPush(ab, bericht, sleutels, PUSH_AFZENDER) === "weg") {
+        await db.from("push_abonnementen").delete().eq("id", ab.id);
+      } else verstuurd++;
+    } catch (e) { console.error("push mislukt", ab.endpoint.slice(0, 40), e); }
+  }
+  return verstuurd;
+}
+
+// Interne aanroepen (pg_cron en databasetriggers) sturen de sleutel uit tabel systeem mee.
 async function isNachtTaak(req: Request): Promise<boolean> {
   const bearer = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (bearer.length < 32) return false;
@@ -225,9 +283,12 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return antwoord({ bericht: "Gebruik POST." }, 405);
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.actie === "backup-alle") {
+    if (body.actie === "backup-alle" || body.actie === "push-klok") {
       if (!(await isNachtTaak(req))) return antwoord({ bericht: "Geen toegang.", fout: true }, 401);
-      return antwoord(await backupAlle());
+      if (body.actie === "backup-alle") return antwoord(await backupAlle());
+      const userId = String(body.user_id ?? "");
+      const n = await stuurNaarApparaten(userId, await klokBericht(userId));
+      return antwoord({ bericht: `${n} melding(en) verstuurd.` });
     }
     const user = await gebruiker(req);
     if (!user) return antwoord({ bericht: "Niet ingelogd of ongeldig token.", fout: true }, 401);
@@ -248,6 +309,12 @@ Deno.serve(async (req: Request) => {
       }
       case "bevestig": return antwoord(await bevestig(user, String(body.id ?? "")));
       case "klok": return antwoord(await klok(user, String(body.richting ?? ""), String(body.project ?? "")));
+      case "push-sleutel": return antwoord({ bericht: "", sleutel: (await vapid()).publiek });
+      case "push-test": {
+        const b = await klokBericht(user.id);
+        const n = await stuurNaarApparaten(user.id, { ...b, titel: `Test: ${b.titel}` });
+        return antwoord({ bericht: n ? `Testmelding verstuurd naar ${n} apparaat/apparaten.` : "Geen apparaat met meldingen aan gevonden.", fout: !n });
+      }
       default: throw new Error("Onbekende actie.");
     }
   } catch (e) {

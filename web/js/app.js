@@ -20,8 +20,16 @@ let dlg = null;
 let spraak = { bezig: false, melding: '' }; // toestand van het spraakveld
 let nieuwToken = ''; // net aangemaakt Siri-token, één keer zichtbaar
 let backup = null; // status van de pCloud-back-up: null = nog niet opgehaald
+let push = { abo: null, melding: '', fout: false }; // push-abonnement van dit apparaat
 
 // ---------- data ----------
+
+function toon(tekst) {
+  const el = $('#melding');
+  el.textContent = tekst;
+  el.classList.add('toon');
+  setTimeout(() => el.classList.remove('toon'), 6000);
+}
 
 function meld(fout) {
   const el = $('#melding');
@@ -135,8 +143,10 @@ function schermVandaag() {
   let klok;
   if (l) {
     const rijen = rijenVan(l.id);
-    klok = `<div class="status">Klok loopt sinds ${uur(l.start)}<b>${C.fmt(netto(l))}</b>
+    klok = `<div class="status">Klok loopt<b>${C.fmt(netto(l))}</b>
         <span class="zacht">${rijen.length ? esc(rijen.map((r) => projNaam(r.project_id)).join(', ')) : 'nog geen project'}</span></div>
+      <label class="rij" style="margin:-4px 0 12px;font-size:.9rem">Gestart om
+        <input type="time" id="lopend-start" value="${uur(l.start)}" style="width:auto;margin:0" aria-label="Starttijd lopende klok"></label>
       <button class="stop groot" data-act="stop">Stop</button>
       ${S.projecten.some((p) => p.actief) ? `<h2>${rijen.length ? 'Wissel naar' : 'Kies project'}</h2>
         <div class="chips">${chips(rijen.length ? 'wissel' : 'koppel-lopend')}</div>` : ''}`;
@@ -344,6 +354,7 @@ function schermBeheer() {
       <label>Eind<input type="time" name="eind" value="${sd.eind}"></label>
       <label class="breed">Pauze (minuten)<input inputmode="numeric" name="pauze" value="${sd.pauze}"></label>
     </div>
+    ${store.demo ? '' : `<h2>Meldingen</h2><div class="kaart">${meldingenBlok()}</div>`}
     ${store.demo ? '' : `<h2>Back-up naar pCloud</h2><div class="kaart">${backupBlok()}</div>`}
     ${store.demo ? '' : `<h2>Siri-opdrachten</h2>
     <div class="kaart">
@@ -378,6 +389,85 @@ function render() {
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('actief', b.dataset.tab === tab);
   const schermen = { vandaag: schermVandaag, week: schermWeek, rapport: schermRapport, beheer: schermBeheer };
   $('#scherm').innerHTML = schermen[tab]();
+  werkBadgeBij();
+}
+
+// Badge op het app-icoon zolang er een klok loopt (iOS: alleen met meldingen aan).
+async function werkBadgeBij() {
+  try {
+    if (!('setAppBadge' in navigator)) return;
+    if (lopend()) await navigator.setAppBadge(1); else await navigator.clearAppBadge();
+  } catch { /* geen toestemming of niet ondersteund */ }
+}
+
+// ---------- meldingen ----------
+
+function pushOndersteund() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+async function laadPushAbo() {
+  if (!pushOndersteund()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    push.abo = await reg.pushManager.getSubscription();
+  } catch { push.abo = null; }
+}
+
+function meldingenBlok() {
+  const m = push.melding ? `<p class="${push.fout ? 'min' : 'plus'}" style="margin:0 0 8px">${esc(push.melding)}</p>` : '';
+  const uitleg = '<p style="margin:0 0 10px">Een melding op je vergrendelscherm bij in- en uitklokken (ook via Siri of je locatie), en een badge op het app-icoon zolang de klok loopt.</p>';
+  if (!pushOndersteund()) {
+    return `${uitleg}<p class="zacht" style="margin:0">Op de iPhone werkt dit alleen als je Uren opent vanaf je beginscherm (iOS 16.4 of nieuwer).</p>`;
+  }
+  if (Notification.permission === 'denied') {
+    return `${uitleg}<p class="min" style="margin:0">Meldingen zijn geblokkeerd. Zet ze aan via Instellingen → Meldingen → Uren.</p>`;
+  }
+  const opgeslagen = push.abo && S.push_abonnementen.some((a) => a.endpoint === push.abo.endpoint);
+  if (Notification.permission === 'granted' && opgeslagen) {
+    return `${m}<p style="margin:0 0 10px">Meldingen staan aan op dit apparaat.</p>
+      <div class="rij"><button data-act="push-test">Stuur testmelding</button><button class="gevaar" data-act="push-uit">Uitzetten</button></div>`;
+  }
+  return `${m}${uitleg}<button class="primair" data-act="push-aan">Zet meldingen aan</button>`;
+}
+
+function sleutelBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(b64.length / 4) * 4, '='));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+
+async function pushAan() {
+  try {
+    const toestemming = await Notification.requestPermission(); // eerste await: telt als tik
+    if (toestemming !== 'granted') throw new Error('Je hebt geen toestemming gegeven voor meldingen.');
+    const reg = await navigator.serviceWorker.ready;
+    const res = await store.functie({ actie: 'push-sleutel' });
+    if (res.fout || !res.sleutel) throw new Error(res.bericht || 'Geen sleutel ontvangen.');
+    const abo = await reg.pushManager.getSubscription()
+      || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: sleutelBytes(res.sleutel) });
+    const j = abo.toJSON();
+    const bestaand = S.push_abonnementen.find((a) => a.endpoint === j.endpoint);
+    await bewaar('push_abonnementen', {
+      id: bestaand?.id ?? uid(), endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+      apparaat: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'browser',
+    });
+    push = { abo, melding: 'Meldingen staan aan.', fout: false };
+    werkBadgeBij();
+  } catch (e) {
+    push = { ...push, melding: e.message, fout: true };
+  }
+  render();
+}
+
+async function pushUit() {
+  try {
+    const rij = S.push_abonnementen.find((a) => a.endpoint === push.abo?.endpoint);
+    if (rij) await verwijder('push_abonnementen', rij.id);
+    await push.abo?.unsubscribe();
+    push = { abo: null, melding: 'Meldingen staan uit op dit apparaat.', fout: false };
+  } catch (e) { push = { ...push, melding: e.message, fout: true }; }
+  try { await navigator.clearAppBadge?.(); } catch { /* niet ondersteund */ }
+  render();
 }
 
 // ---------- back-up naar pCloud ----------
@@ -607,6 +697,14 @@ const acties = {
   },
   async 'token-weg'(d) { nieuwToken = ''; await verwijder('api_tokens', d.id); },
   'backup-koppel'() { koppelPcloud(); return 'geen-render'; },
+  'push-aan'() { pushAan(); return 'geen-render'; },
+  'push-uit'() { pushUit(); return 'geen-render'; },
+  async 'push-test'() {
+    try {
+      const res = await store.functie({ actie: 'push-test' });
+      push = { ...push, melding: res.bericht, fout: Boolean(res.fout) };
+    } catch (e) { push = { ...push, melding: e.message, fout: true }; }
+  },
   'backup-nu'() { backup = { ...backup, bezig: 'Back-up maken…', melding: '' }; render(); backupVraag('backup-nu'); return 'geen-render'; },
   'backup-ontkoppel'() {
     if (!confirm('pCloud ontkoppelen? Er worden dan geen nachtelijke back-ups meer gemaakt. Bestaande back-ups blijven in pCloud staan.')) return 'geen-render';
@@ -639,6 +737,14 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'maand' && el.value) { maand = el.value; return render(); }
+  if (el.id === 'lopend-start') {
+    const l = lopend();
+    if (!l || !el.value) return render();
+    const nieuw = new Date(`${l.datum}T${el.value}:00`);
+    if (nieuw > new Date()) { toon('De starttijd kan niet in de toekomst liggen.'); return render(); }
+    await bewaar('entries', { ...l, start: nieuw.toISOString() });
+    return render();
+  }
   if (el.closest('#standaarddag')) {
     const blok = el.closest('#standaarddag');
     const sd = Object.fromEntries([...blok.querySelectorAll('input')].map((i) => [i.name, i.value]));
@@ -709,7 +815,17 @@ async function begin() {
 }
 
 store = await maakStore();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* zonder service worker geen meldingen */ });
 await begin();
+laadPushAbo().then(() => { if (tab === 'beheer') render(); });
+
+// Terug naar de app (bijv. na inklokken via Siri): gegevens opnieuw ophalen.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !sessie || $('#dlg').open) return;
+  if (document.activeElement?.matches?.('#scherm input')) return;
+  try { S = await store.laad(); } catch { /* geen verbinding: oude stand houden */ }
+  render();
+});
 // Houd de lopende klok en de dagwissel bij zonder een open venster te verstoren.
 setInterval(() => {
   const typt = document.activeElement?.matches?.('#scherm input');

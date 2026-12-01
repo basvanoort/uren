@@ -5,7 +5,7 @@
 //   functie(body) -> antwoord van de Edge Function 'uren' (spraak); functieUrl voor Siri-opdrachten
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
-export const TABELLEN = ['klanten', 'projecten', 'entries', 'verdeling', 'contract_perioden', 'api_tokens'];
+export const TABELLEN = ['klanten', 'projecten', 'entries', 'verdeling', 'contract_perioden', 'api_tokens', 'push_abonnementen'];
 
 function lokaleStore() {
   const SLEUTEL = 'uren-demo';
