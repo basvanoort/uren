@@ -1,6 +1,7 @@
 import * as C from './calc.js';
 import { maakStore } from './store.js';
 import { PCLOUD_CLIENT_ID } from './config.js';
+import { VERSIE } from './versie.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
@@ -369,7 +370,8 @@ function schermBeheer() {
       <div class="rij"><button data-act="token-nieuw">Nieuw token</button>
         <a class="zacht" style="font-size:.85rem" href="https://github.com/basvanoort/uren/blob/main/docs/siri.md" target="_blank" rel="noopener">Zo maak je de opdrachten</a></div>
     </div>` + `<h2>Account</h2><div class="kaart rij"><span class="groei">${esc(sessie.email)}</span>
-      <button data-act="logout">Uitloggen</button></div>`}`;
+      <button data-act="logout">Uitloggen</button></div>`}
+    <p class="zacht" style="font-size:.8rem;text-align:center;margin:20px 0 0">Versie ${esc(VERSIE)}</p>`;
 }
 
 function schermLogin(bericht = '') {

@@ -13,7 +13,8 @@ Eén webapp voor iPhone (op het beginscherm) en desktop; data in Supabase (proje
 - `supabase/functions/uren/` – Edge Function voor spraakinvoer en Siri-opdrachten (zie `docs/siri.md`);
   heeft de secret `ANTHROPIC_API_KEY` nodig; maakt ook de nachtelijke back-up naar pCloud (zie `docs/backup.md`)
   en stuurt meldingen bij in- en uitklokken (Web Push, `webpush.ts`; aangestuurd door een databasetrigger)
-- `web/sw.js` – service worker voor meldingen en de badge op het app-icoon; cachet bewust niets
+- `web/sw.js` – service worker voor meldingen en de badge op het app-icoon; haalt bestanden altijd vers op
+- `widget/uren-widget.js` – widget voor het vergrendelscherm via de app Scriptable (zie `docs/widget.md`)
 
 ## Rekenregels
 

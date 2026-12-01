@@ -1,8 +1,15 @@
 // Service worker voor meldingen en de badge op het app-icoon.
-// Bewust geen fetch-handler: de app wordt niet gecachet, zodat je altijd de nieuwste versie hebt.
+// Haalt bestanden van de app altijd opnieuw op bij de server (GitHub Pages laat ze anders tot
+// 10 minuten in de cache staan), zodat je na het openen de nieuwste versie hebt.
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).catch(() => fetch(e.request)));
+});
 
 self.addEventListener('push', (e) => {
   let d = {};

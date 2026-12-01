@@ -10,6 +10,7 @@
 //   push-sleutel  -> { sleutel }   publieke VAPID-sleutel om meldingen aan te zetten
 //   push-test     -> { bericht }   stuurt een testmelding naar je eigen apparaten
 //   push-klok { user_id }         (alleen de databasetrigger bij in- en uitklokken)
+//   status        -> { loopt, start, sinds, project, vandaag_min, vandaag }   voor de widget
 // Elk antwoord heeft een veld "bericht" dat een opdracht direct kan tonen of voorlezen.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -226,24 +227,31 @@ async function vapid(): Promise<VapidSleutels> {
 
 const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 
-async function klokBericht(userId: string) {
-  const { data: lopend } = await db.from("entries").select("start, verdeling(projecten(naam, klanten(naam)))")
+// Stand van de klok: lopend blok (met project) en vandaag gewerkte minuten, lopend blok tot nu meegeteld.
+async function klokStand(userId: string) {
+  const { data: lopend } = await db.from("entries").select("start, pauze_min, verdeling(projecten(naam, klanten(naam)))")
     .eq("user_id", userId).is("eind", null).not("start", "is", null).maybeSingle();
-  if (lopend) {
-    // deno-lint-ignore no-explicit-any
-    const proj = (lopend.verdeling ?? []).map((v: any) => `${v.projecten?.klanten?.naam} · ${v.projecten?.naam}`).join(", ");
-    return { loopt: true, titel: "Klok loopt", tekst: `Sinds ${uurLokaal(lopend.start)}${proj ? ` · ${proj}` : ""}` };
-  }
-  const vandaag = nuLokaal().datum;
-  const { data: rijen } = await db.from("entries").select("type, start, eind, duur_min, pauze_min")
-    .eq("user_id", userId).eq("datum", vandaag).eq("type", "werk");
+  const { data: rijen } = await db.from("entries").select("start, eind, duur_min, pauze_min")
+    .eq("user_id", userId).eq("datum", nuLokaal().datum).eq("type", "werk");
+  const nu = Date.now();
   let min = 0;
   for (const e of rijen ?? []) {
-    min += e.start && e.eind
-      ? Math.max(0, Math.round((new Date(e.eind).getTime() - new Date(e.start).getTime()) / 60000) - (e.pauze_min ?? 0))
+    min += e.start
+      ? Math.max(0, Math.round(((e.eind ? new Date(e.eind).getTime() : nu) - new Date(e.start).getTime()) / 60000) - (e.pauze_min ?? 0))
       : (e.duur_min ?? 0);
   }
-  return { loopt: false, titel: "Klok gestopt", tekst: `Vandaag gewerkt: ${hhmm(min)}` };
+  // deno-lint-ignore no-explicit-any
+  const project = lopend ? (lopend.verdeling ?? []).map((v: any) => `${v.projecten?.klanten?.naam} · ${v.projecten?.naam}`).join(", ") : "";
+  return {
+    loopt: Boolean(lopend), start: lopend?.start ?? null, sinds: lopend ? uurLokaal(lopend.start) : null,
+    project, vandaag_min: min, vandaag: hhmm(min),
+  };
+}
+
+async function klokBericht(userId: string) {
+  const s = await klokStand(userId);
+  if (s.loopt) return { loopt: true, titel: "Klok loopt", tekst: `Sinds ${s.sinds}${s.project ? ` · ${s.project}` : ""}` };
+  return { loopt: false, titel: "Klok gestopt", tekst: `Vandaag gewerkt: ${s.vandaag}` };
 }
 
 async function stuurNaarApparaten(userId: string, bericht: Record<string, unknown>) {
@@ -309,6 +317,7 @@ Deno.serve(async (req: Request) => {
       }
       case "bevestig": return antwoord(await bevestig(user, String(body.id ?? "")));
       case "klok": return antwoord(await klok(user, String(body.richting ?? ""), String(body.project ?? "")));
+      case "status": return antwoord({ bericht: "", ...(await klokStand(user.id)) });
       case "push-sleutel": return antwoord({ bericht: "", sleutel: (await vapid()).publiek });
       case "push-test": {
         const b = await klokBericht(user.id);
