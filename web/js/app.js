@@ -147,8 +147,8 @@ function schermVandaag() {
     const rijen = rijenVan(l.id);
     klok = `<div class="status">Klok loopt<b>${C.fmt(netto(l))}</b>
         <span class="zacht">${rijen.length ? esc(rijen.map((r) => projNaam(r.project_id)).join(', ')) : 'nog geen project'}</span></div>
-      <div class="rij" style="margin:-4px 0 12px;font-size:.9rem"><span class="zacht">Gestart om ${uur(l.start)}</span>
-        <button class="klein" data-act="start-wijzig">Wijzig</button></div>
+      <label class="rij" style="margin:-4px 0 12px;font-size:.9rem">Gestart om
+        <input type="time" id="lopend-start" value="${uur(l.start)}" data-oud="${uur(l.start)}" style="width:auto;margin:0" aria-label="Starttijd lopende klok"></label>
       <button class="stop groot" data-act="stop">Stop</button>
       ${S.projecten.some((p) => p.actief) ? `<h2>${rijen.length ? 'Wissel naar' : 'Kies project'}</h2>
         <div class="chips">${chips(rijen.length ? 'wissel' : 'koppel-lopend')}</div>` : ''}`;
@@ -728,29 +728,6 @@ const acties = {
     if (!confirm('pCloud ontkoppelen? Er worden dan geen nachtelijke back-ups meer gemaakt. Bestaande back-ups blijven in pCloud staan.')) return 'geen-render';
     backup = { ...backup, bezig: 'Ontkoppelen…', melding: '' }; render(); backupVraag('backup-ontkoppel'); return 'geen-render';
   },
-  // Starttijd van de lopende klok: pas opslaan na Bewaren, zodat uur en minuten
-  // allebei gekozen kunnen worden (iOS meldt elke draai aan het tijdwiel als wijziging).
-  'start-wijzig'() {
-    const l = lopend();
-    if (!l) return;
-    $('#dlg').innerHTML = `<form method="dialog" id="startform" tabindex="-1" autofocus style="outline:none">
-      <label>Starttijd van de lopende klok<input type="time" name="start" value="${uur(l.start)}" required></label>
-      <p class="min" id="startfout" style="margin:8px 0 0"></p>
-      <div class="knoppen"><button type="button" data-act="dlg-sluit">Annuleren</button>
-        <button type="button" class="primair" data-act="dlg-start-bewaar">Bewaren</button></div></form>`;
-    $('#dlg').showModal();
-    return 'geen-render';
-  },
-  async 'dlg-start-bewaar'() {
-    const l = lopend();
-    const waarde = $('#startform [name=start]').value;
-    if (!l || !waarde) return;
-    const nieuw = new Date(`${l.datum}T${waarde}:00`);
-    if (nieuw > new Date()) { $('#startfout').textContent = 'De starttijd kan niet in de toekomst liggen.'; return; }
-    $('#dlg').close();
-    await bewaar('entries', { ...l, start: nieuw.toISOString() });
-    render();
-  },
   'dlg-sluit'() { $('#dlg').close(); },
   'dlg-bewaar'() { return bewaarDlg(); },
   async 'entry-weg'() { $('#dlg').close(); await verwijder('entries', dlg.e.id); },
@@ -802,6 +779,19 @@ document.addEventListener('change', async (ev) => {
   else if (!el.value.trim()) return render(); // lege naam of datum: terug naar de oude waarde
   else rij[el.dataset.veld] = el.value.trim();
   await bewaar(el.dataset.tabel, rij);
+});
+
+// Starttijd van de lopende klok: één tik opent het tijdwiel. Opslaan gebeurt pas als het wiel
+// sluit (focusout), niet bij 'change': iOS meldt elke draai aan het wiel al als wijziging.
+document.addEventListener('focusout', async (ev) => {
+  const el = ev.target;
+  if (el.id !== 'lopend-start') return;
+  const l = lopend();
+  if (!l || !el.value || el.value === el.dataset.oud) return render();
+  const nieuw = new Date(`${l.datum}T${el.value}:00`);
+  if (nieuw > new Date()) { toon('De starttijd kan niet in de toekomst liggen.'); return render(); }
+  await bewaar('entries', { ...l, start: nieuw.toISOString() });
+  render();
 });
 
 document.addEventListener('submit', async (ev) => {
