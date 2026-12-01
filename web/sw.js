@@ -8,14 +8,21 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { /* onleesbaar bericht: toon standaardtekst */ }
   e.waitUntil((async () => {
+    let badge;
     try {
-      if (d.loopt) await self.navigator.setAppBadge(1);
-      else await self.navigator.clearAppBadge();
-    } catch { /* badge niet ondersteund */ }
+      if (!('setAppBadge' in self.navigator)) badge = 'niet ondersteund';
+      else if (d.loopt) { await self.navigator.setAppBadge(1); badge = 'gezet'; }
+      else { await self.navigator.clearAppBadge(); badge = 'gewist'; }
+    } catch (err) { badge = `mislukt: ${err.message}`; }
     // Zelfde tag: de melding "Klok gestopt" vervangt "Klok loopt" op het vergrendelscherm.
     await self.registration.showNotification(d.titel || 'Uren', {
       body: d.tekst || '', tag: 'klok', icon: 'icon-180.png', data: { url: self.registration.scope },
     });
+    // Voor de controle onder Beheer → Meldingen: wanneer kwam de laatste melding binnen.
+    try {
+      const c = await caches.open('uren-diag');
+      await c.put('laatste-push', new Response(JSON.stringify({ tijd: Date.now(), titel: d.titel || '', badge })));
+    } catch { /* geen opslag */ }
   })());
 });
 

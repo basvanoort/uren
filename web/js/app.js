@@ -21,6 +21,7 @@ let spraak = { bezig: false, melding: '' }; // toestand van het spraakveld
 let nieuwToken = ''; // net aangemaakt Siri-token, één keer zichtbaar
 let backup = null; // status van de pCloud-back-up: null = nog niet opgehaald
 let push = { abo: null, melding: '', fout: false }; // push-abonnement van dit apparaat
+let diag = { laatstePush: null, badge: 'nog niet geprobeerd' }; // controle van meldingen op dit apparaat
 
 // ---------- data ----------
 
@@ -145,8 +146,8 @@ function schermVandaag() {
     const rijen = rijenVan(l.id);
     klok = `<div class="status">Klok loopt<b>${C.fmt(netto(l))}</b>
         <span class="zacht">${rijen.length ? esc(rijen.map((r) => projNaam(r.project_id)).join(', ')) : 'nog geen project'}</span></div>
-      <label class="rij" style="margin:-4px 0 12px;font-size:.9rem">Gestart om
-        <input type="time" id="lopend-start" value="${uur(l.start)}" style="width:auto;margin:0" aria-label="Starttijd lopende klok"></label>
+      <div class="rij" style="margin:-4px 0 12px;font-size:.9rem"><span class="zacht">Gestart om ${uur(l.start)}</span>
+        <button class="klein" data-act="start-wijzig">Wijzig</button></div>
       <button class="stop groot" data-act="stop">Stop</button>
       ${S.projecten.some((p) => p.actief) ? `<h2>${rijen.length ? 'Wissel naar' : 'Kies project'}</h2>
         <div class="chips">${chips(rijen.length ? 'wissel' : 'koppel-lopend')}</div>` : ''}`;
@@ -396,8 +397,8 @@ function render() {
 async function werkBadgeBij() {
   try {
     if (!('setAppBadge' in navigator)) return;
-    if (lopend()) await navigator.setAppBadge(1); else await navigator.clearAppBadge();
-  } catch { /* geen toestemming of niet ondersteund */ }
+    if (lopend()) { await navigator.setAppBadge(1); diag.badge = 'gezet'; } else { await navigator.clearAppBadge(); diag.badge = 'gewist'; }
+  } catch (e) { diag.badge = `mislukt: ${e.message}`; }
 }
 
 // ---------- meldingen ----------
@@ -412,6 +413,10 @@ async function laadPushAbo() {
     const reg = await navigator.serviceWorker.ready;
     push.abo = await reg.pushManager.getSubscription();
   } catch { push.abo = null; }
+  try {
+    const r = await (await caches.open('uren-diag')).match('laatste-push');
+    diag.laatstePush = r ? await r.json() : null;
+  } catch { /* geen cache beschikbaar */ }
 }
 
 function meldingenBlok() {
@@ -425,8 +430,18 @@ function meldingenBlok() {
   }
   const opgeslagen = push.abo && S.push_abonnementen.some((a) => a.endpoint === push.abo.endpoint);
   if (Notification.permission === 'granted' && opgeslagen) {
+    const lp = diag.laatstePush;
+    const regel = (k, v) => `<div class="rij" style="font-size:.85rem"><span class="zacht" style="min-width:9.5em">${k}</span><span class="groei">${esc(v)}</span></div>`;
     return `${m}<p style="margin:0 0 10px">Meldingen staan aan op dit apparaat.</p>
-      <div class="rij"><button data-act="push-test">Stuur testmelding</button><button class="gevaar" data-act="push-uit">Uitzetten</button></div>`;
+      <div class="rij"><button data-act="push-test">Stuur testmelding</button><button data-act="push-diag">Ververs controle</button>
+        <button class="gevaar" data-act="push-uit">Uitzetten</button></div>
+      <div style="margin-top:12px;display:grid;gap:4px">
+        ${regel('Laatst ontvangen', lp ? `${tijdstip(new Date(lp.tijd).toISOString())} · ${lp.titel}` : 'nog geen melding op dit apparaat')}
+        ${regel('Badge bij melding', lp ? lp.badge : '–')}
+        ${regel('Badge vanuit app', diag.badge)}
+        ${regel('Badge-functie', 'setAppBadge' in navigator ? 'aanwezig' : 'ontbreekt')}
+        ${regel('Weergave', matchMedia('(display-mode: standalone)').matches ? 'app op beginscherm' : 'browser')}
+      </div>`;
   }
   return `${m}${uitleg}<button class="primair" data-act="push-aan">Zet meldingen aan</button>`;
 }
@@ -699,6 +714,7 @@ const acties = {
   'backup-koppel'() { koppelPcloud(); return 'geen-render'; },
   'push-aan'() { pushAan(); return 'geen-render'; },
   'push-uit'() { pushUit(); return 'geen-render'; },
+  async 'push-diag'() { await laadPushAbo(); },
   async 'push-test'() {
     try {
       const res = await store.functie({ actie: 'push-test' });
@@ -709,6 +725,29 @@ const acties = {
   'backup-ontkoppel'() {
     if (!confirm('pCloud ontkoppelen? Er worden dan geen nachtelijke back-ups meer gemaakt. Bestaande back-ups blijven in pCloud staan.')) return 'geen-render';
     backup = { ...backup, bezig: 'Ontkoppelen…', melding: '' }; render(); backupVraag('backup-ontkoppel'); return 'geen-render';
+  },
+  // Starttijd van de lopende klok: pas opslaan na Bewaren, zodat uur en minuten
+  // allebei gekozen kunnen worden (iOS meldt elke draai aan het tijdwiel als wijziging).
+  'start-wijzig'() {
+    const l = lopend();
+    if (!l) return;
+    $('#dlg').innerHTML = `<form method="dialog" id="startform" tabindex="-1" autofocus style="outline:none">
+      <label>Starttijd van de lopende klok<input type="time" name="start" value="${uur(l.start)}" required></label>
+      <p class="min" id="startfout" style="margin:8px 0 0"></p>
+      <div class="knoppen"><button type="button" data-act="dlg-sluit">Annuleren</button>
+        <button type="button" class="primair" data-act="dlg-start-bewaar">Bewaren</button></div></form>`;
+    $('#dlg').showModal();
+    return 'geen-render';
+  },
+  async 'dlg-start-bewaar'() {
+    const l = lopend();
+    const waarde = $('#startform [name=start]').value;
+    if (!l || !waarde) return;
+    const nieuw = new Date(`${l.datum}T${waarde}:00`);
+    if (nieuw > new Date()) { $('#startfout').textContent = 'De starttijd kan niet in de toekomst liggen.'; return; }
+    $('#dlg').close();
+    await bewaar('entries', { ...l, start: nieuw.toISOString() });
+    render();
   },
   'dlg-sluit'() { $('#dlg').close(); },
   'dlg-bewaar'() { return bewaarDlg(); },
@@ -737,14 +776,6 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'maand' && el.value) { maand = el.value; return render(); }
-  if (el.id === 'lopend-start') {
-    const l = lopend();
-    if (!l || !el.value) return render();
-    const nieuw = new Date(`${l.datum}T${el.value}:00`);
-    if (nieuw > new Date()) { toon('De starttijd kan niet in de toekomst liggen.'); return render(); }
-    await bewaar('entries', { ...l, start: nieuw.toISOString() });
-    return render();
-  }
   if (el.closest('#standaarddag')) {
     const blok = el.closest('#standaarddag');
     const sd = Object.fromEntries([...blok.querySelectorAll('input')].map((i) => [i.name, i.value]));
