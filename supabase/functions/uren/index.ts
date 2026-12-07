@@ -10,14 +10,15 @@
 //   push-sleutel  -> { sleutel }   publieke VAPID-sleutel om meldingen aan te zetten
 //   push-test     -> { bericht }   stuurt een testmelding naar je eigen apparaten
 //   push-klok { user_id }         (alleen de databasetrigger bij in- en uitklokken)
-//   status        -> { loopt, start, sinds, project, vandaag_min, vandaag }   voor de widget
+//   status        -> { loopt, vraag, start, sinds, project, vandaag_min, vandaag }   voor de widget
+//   herinner-alle                 (alleen de taak om 17:30: vraagt "nog aan het werk?" bij een lopende klok)
 // Elk antwoord heeft een veld "bericht" dat een opdracht direct kan tonen of voorlezen.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import {
   type Concept, lokaalNaarUtc, normaliseer, nuLokaal, plusDag, type Project, type Ruw,
-  type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
+  moetVragen, type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
 } from "./logica.ts";
 import { controleerToken, MAP, PCLOUD_HOSTS, zetBackup } from "./pcloud.ts";
 import { maakVapidSleutels, stuurPush, type VapidSleutels } from "./webpush.ts";
@@ -229,7 +230,7 @@ const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padSta
 
 // Stand van de klok: lopend blok (met project) en vandaag gewerkte minuten, lopend blok tot nu meegeteld.
 async function klokStand(userId: string) {
-  const { data: lopend } = await db.from("entries").select("start, pauze_min, verdeling(projecten(naam, klanten(naam)))")
+  const { data: lopend } = await db.from("entries").select("start, eind, pauze_min, bevestigd_op, verdeling(projecten(naam, klanten(naam)))")
     .eq("user_id", userId).is("eind", null).not("start", "is", null).maybeSingle();
   const { data: rijen } = await db.from("entries").select("start, eind, duur_min, pauze_min")
     .eq("user_id", userId).eq("datum", nuLokaal().datum).eq("type", "werk");
@@ -243,7 +244,7 @@ async function klokStand(userId: string) {
   // deno-lint-ignore no-explicit-any
   const project = lopend ? (lopend.verdeling ?? []).map((v: any) => `${v.projecten?.klanten?.naam} · ${v.projecten?.naam}`).join(", ") : "";
   return {
-    loopt: Boolean(lopend), start: lopend?.start ?? null, sinds: lopend ? uurLokaal(lopend.start) : null,
+    loopt: Boolean(lopend), vraag: moetVragen(lopend), start: lopend?.start ?? null, sinds: lopend ? uurLokaal(lopend.start) : null,
     project, vandaag_min: min, vandaag: hhmm(min),
   };
 }
@@ -276,6 +277,24 @@ async function isNachtTaak(req: Request): Promise<boolean> {
   return Boolean(data?.waarde) && (await sha256(data!.waarde)) === (await sha256(bearer));
 }
 
+// Om 17:30 Nederlandse tijd: een melding voor iedereen bij wie de klok nog loopt en die nog
+// geen "Ja" heeft gezegd. De taak draait twee keer (zomer- en wintertijd); alleen 17:30 telt.
+async function herinnerAlle() {
+  const tijd = nuLokaal().hhmm;
+  if (tijd < "17:30" || tijd >= "17:45") return { bericht: `Niet het moment (${tijd}).` };
+  const { data } = await db.from("entries").select("user_id, start, eind, bevestigd_op")
+    .is("eind", null).not("start", "is", null);
+  let n = 0;
+  for (const e of data ?? []) {
+    if (!moetVragen(e)) continue;
+    n += await stuurNaarApparaten(e.user_id, {
+      loopt: true, vraag: true, titel: "Ben je nog aan het werk?",
+      tekst: `De klok loopt sinds ${uurLokaal(e.start)}. Tik om te antwoorden.`,
+    });
+  }
+  return { bericht: `${n} herinnering(en) verstuurd.` };
+}
+
 async function backupAlle() {
   const { data, error } = await db.from("backup_koppeling").select("*");
   if (error) throw new Error(error.message);
@@ -291,9 +310,10 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return antwoord({ bericht: "Gebruik POST." }, 405);
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.actie === "backup-alle" || body.actie === "push-klok") {
+    if (body.actie === "backup-alle" || body.actie === "push-klok" || body.actie === "herinner-alle") {
       if (!(await isNachtTaak(req))) return antwoord({ bericht: "Geen toegang.", fout: true }, 401);
       if (body.actie === "backup-alle") return antwoord(await backupAlle());
+      if (body.actie === "herinner-alle") return antwoord(await herinnerAlle());
       const userId = String(body.user_id ?? "");
       const n = await stuurNaarApparaten(userId, await klokBericht(userId));
       return antwoord({ bericht: `${n} melding(en) verstuurd.` });

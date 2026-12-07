@@ -99,3 +99,18 @@ export function tvtSaldo(entries, contracten, tot, nu) {
   const van = contracten.map((c) => c.geldig_vanaf).sort()[0];
   return van > tot ? 0 : saldo(entries, contracten, van, tot, nu).verschil;
 }
+
+// Moet de app vragen of je nog aan het werk bent? Ja als de klok loopt, het meest recente
+// moment 'grens' (standaard 17:30) na de start ligt, en je sinds die grens nog niet "Ja" hebt gezegd.
+// Zo komt de vraag ook bij een klok die sinds gisteren doorloopt, en na "Ja" pas de volgende dag weer.
+export function laatsteGrens(nu = new Date(), grens = '17:30') {
+  const vandaag = new Date(`${datumVan(nu)}T${grens}:00`);
+  return nu >= vandaag ? vandaag : new Date(`${plusDagen(datumVan(nu), -1)}T${grens}:00`);
+}
+
+export function moetVragen(entry, nu = new Date(), grens = '17:30') {
+  if (!entry || !entry.start || entry.eind) return false;
+  const g = laatsteGrens(nu, grens);
+  if (new Date(entry.start) >= g) return false;
+  return !(entry.bevestigd_op && new Date(entry.bevestigd_op) >= g);
+}

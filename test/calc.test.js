@@ -70,3 +70,19 @@ test('open minuten', () => {
   assert.equal(C.openMin(e, [{ aandeel_pct: 100, facturabel_pct: 0 }], contract), 0);
   assert.equal(C.openMin({ datum: '2026-12-02', type: 'verlof' }, [], contract), 0);
 });
+
+test('vraag "nog aan het werk?" na 17:30', () => {
+  const e = { datum: '2026-12-07', start: '2026-12-07T08:30:00', eind: null };
+  assert.equal(C.moetVragen(e, new Date('2026-12-07T17:29:00')), false);
+  assert.equal(C.moetVragen(e, new Date('2026-12-07T17:30:00')), true);
+  assert.equal(C.moetVragen({ ...e, eind: '2026-12-07T17:00:00' }, new Date('2026-12-07T18:00:00')), false);
+  // na "Ja" niet opnieuw die dag, wel de volgende dag
+  const ja = { ...e, bevestigd_op: '2026-12-07T17:35:00' };
+  assert.equal(C.moetVragen(ja, new Date('2026-12-07T21:00:00')), false);
+  assert.equal(C.moetVragen(ja, new Date('2026-12-08T09:00:00')), false);
+  assert.equal(C.moetVragen(ja, new Date('2026-12-08T17:30:00')), true);
+  // klok sinds gisteren vergeten: 's ochtends direct vragen
+  assert.equal(C.moetVragen(e, new Date('2026-12-08T07:00:00')), true);
+  // avondwerk na 17:30 gestart: niet vragen
+  assert.equal(C.moetVragen({ ...e, start: '2026-12-07T19:00:00' }, new Date('2026-12-07T21:00:00')), false);
+});

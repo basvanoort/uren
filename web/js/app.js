@@ -393,6 +393,26 @@ function render() {
   const schermen = { vandaag: schermVandaag, week: schermWeek, rapport: schermRapport, beheer: schermBeheer };
   $('#scherm').innerHTML = schermen[tab]();
   werkBadgeBij();
+  vraagNogAanHetWerk();
+}
+
+// Na 17:30 met een lopende klok: vraag of je nog aan het werk bent (zie C.moetVragen).
+function vraagNogAanHetWerk() {
+  const l = lopend();
+  if (!l || !C.moetVragen(l) || $('#dlg').open) return;
+  const grens = C.laatsteGrens();
+  const eind = standaarddag().eind; // standaard 17:00
+  const stopOm = new Date(`${C.datumVan(grens)}T${eind}:00`);
+  const kanStandaard = /^\d\d:\d\d$/.test(eind) && stopOm > new Date(l.start) && stopOm < new Date();
+  $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+    <h1 style="margin-top:0">Ben je nog aan het werk?</h1>
+    <p class="zacht" style="margin:0 0 16px">De klok loopt sinds ${uur(l.start)}${l.datum !== C.vandaag() ? ` (${esc(dagLabel(l.datum))})` : ''}: ${C.fmt(netto(l))}.</p>
+    <div style="display:grid;gap:8px">
+      <button type="button" class="start" data-act="dlg-nog-ja">Ja</button>
+      <button type="button" class="stop" data-act="dlg-nog-nee">Nee, stop nu</button>
+      ${kanStandaard ? `<button type="button" data-act="dlg-nog-om" data-tijd="${stopOm.toISOString()}">Nee, ik ben om ${eind} gestopt</button>` : ''}
+    </div></form>`;
+  $('#dlg').showModal();
 }
 
 // Badge op het app-icoon zolang er een klok loopt (iOS: alleen met meldingen aan).
@@ -423,7 +443,7 @@ async function laadPushAbo() {
 
 function meldingenBlok() {
   const m = push.melding ? `<p class="${push.fout ? 'min' : 'plus'}" style="margin:0 0 8px">${esc(push.melding)}</p>` : '';
-  const uitleg = '<p style="margin:0 0 10px">Een melding op je vergrendelscherm bij in- en uitklokken (ook via Siri of je locatie), en een badge op het app-icoon zolang de klok loopt.</p>';
+  const uitleg = '<p style="margin:0 0 10px">Om 17:30 een melding als de klok dan nog loopt ("Ben je nog aan het werk?"), en een badge op het app-icoon zolang de klok loopt.</p>';
   if (!pushOndersteund()) {
     return `${uitleg}<p class="zacht" style="margin:0">Op de iPhone werkt dit alleen als je Uren opent vanaf je beginscherm (iOS 16.4 of nieuwer).</p>`;
   }
@@ -434,7 +454,10 @@ function meldingenBlok() {
   if (Notification.permission === 'granted' && opgeslagen) {
     const lp = diag.laatstePush;
     const regel = (k, v) => `<div class="rij" style="font-size:.85rem"><span class="zacht" style="min-width:9.5em">${k}</span><span class="groei">${esc(v)}</span></div>`;
-    return `${m}<p style="margin:0 0 10px">Meldingen staan aan op dit apparaat.</p>
+    const inst = S.instellingen[0];
+    return `${m}<p style="margin:0 0 10px">Meldingen staan aan op dit apparaat. Om 17:30 krijg je een melding als de klok nog loopt.</p>
+      <label class="rij" style="margin:0 0 12px;font-size:.9rem;color:var(--tekst)"><input type="checkbox" id="klok-meldingen" style="width:auto;height:auto" ${inst?.klok_meldingen !== false ? 'checked' : ''}>
+        <span class="groei">Ook een melding bij elk in- en uitklokken (houdt de badge bij, ook als je via Siri of je locatie klokt)</span></label>
       <div class="rij"><button data-act="push-test">Stuur testmelding</button><button data-act="push-diag">Ververs controle</button>
         <button class="gevaar" data-act="push-uit">Uitzetten</button></div>
       <div style="margin-top:12px;display:grid;gap:4px">
@@ -728,6 +751,9 @@ const acties = {
     if (!confirm('pCloud ontkoppelen? Er worden dan geen nachtelijke back-ups meer gemaakt. Bestaande back-ups blijven in pCloud staan.')) return 'geen-render';
     backup = { ...backup, bezig: 'Ontkoppelen…', melding: '' }; render(); backupVraag('backup-ontkoppel'); return 'geen-render';
   },
+  async 'dlg-nog-ja'() { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, bevestigd_op: new Date().toISOString() }); render(); },
+  async 'dlg-nog-nee'() { $('#dlg').close(); await stop(); render(); },
+  async 'dlg-nog-om'(d) { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, eind: d.tijd }); render(); },
   'dlg-sluit'() { $('#dlg').close(); },
   'dlg-bewaar'() { return bewaarDlg(); },
   async 'entry-weg'() { $('#dlg').close(); await verwijder('entries', dlg.e.id); },
@@ -755,6 +781,11 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'maand' && el.value) { maand = el.value; return render(); }
+  if (el.id === 'klok-meldingen') {
+    const inst = S.instellingen[0];
+    await bewaar('instellingen', { ...(inst || { id: uid() }), klok_meldingen: el.checked });
+    return;
+  }
   if (el.closest('#standaarddag')) {
     const blok = el.closest('#standaarddag');
     const sd = Object.fromEntries([...blok.querySelectorAll('input')].map((i) => [i.name, i.value]));

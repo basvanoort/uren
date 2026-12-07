@@ -63,6 +63,14 @@ test('vergrendelscherm, rechthoek, klok loopt: tikkende timer vanaf de start', a
   assert.equal(JSON.parse(log.verzoek.body).actie, 'status');
 });
 
+test('na 17:30 zonder antwoord: de widget stelt de vraag', async () => {
+  const log = await draai({ familie: 'accessoryRectangular', status: { ...loopt, vraag: true } });
+  assert.deepEqual(log.teksten.map((t) => t.inhoud), ['⚠︎ Nog aan het werk?', 'sinds 08:31 · tik om te antwoorden']);
+  assert.equal(log.timers.length, 1);
+  const klein = await draai({ familie: 'small', status: { ...loopt, vraag: true } });
+  assert.equal(klein.widget.backgroundColor.hex, '#b25e09');
+});
+
 test('vergrendelscherm, rechthoek, geen klok', async () => {
   const log = await draai({ familie: 'accessoryRectangular', status: gestopt });
   assert.equal(log.timers.length, 0);

@@ -61,7 +61,7 @@ function bouwWidget(s, familie) {
 
   if (familie === 'accessoryInline') {
     if (fout) w.addText('Uren: geen gegevens');
-    else w.addText(s.loopt ? `⏱ Klok loopt sinds ${s.sinds}` : `Uren: ${s.vandaag} vandaag`);
+    else w.addText(s.vraag ? `⚠︎ Nog aan het werk? Klok loopt sinds ${s.sinds}` : s.loopt ? `⏱ Klok loopt sinds ${s.sinds}` : `Uren: ${s.vandaag} vandaag`);
     return w;
   }
 
@@ -85,9 +85,10 @@ function bouwWidget(s, familie) {
       return w;
     }
     if (s.loopt) {
-      tekst(w, `⏱ Klok loopt · sinds ${s.sinds}`, Font.boldSystemFont(13));
+      tekst(w, s.vraag ? '⚠︎ Nog aan het werk?' : `⏱ Klok loopt · sinds ${s.sinds}`, Font.boldSystemFont(13));
       timer(w, s.start, Font.boldSystemFont(20));
-      if (s.project) tekst(w, s.project, Font.systemFont(12), { dim: true });
+      if (s.vraag) tekst(w, `sinds ${s.sinds} · tik om te antwoorden`, Font.systemFont(12), { dim: true });
+      else if (s.project) tekst(w, s.project, Font.systemFont(12), { dim: true });
     } else {
       tekst(w, 'Uren · geen klok', Font.boldSystemFont(13));
       tekst(w, `Vandaag ${s.vandaag}`, Font.systemFont(16));
@@ -97,7 +98,7 @@ function bouwWidget(s, familie) {
 
   // Beginscherm (klein of groter)
   w.setPadding(14, 14, 14, 14);
-  w.backgroundColor = fout ? Color.darkGray() : s.loopt ? new Color('#1a7f37') : new Color('#1e2127');
+  w.backgroundColor = fout ? Color.darkGray() : s.vraag ? new Color('#b25e09') : s.loopt ? new Color('#1a7f37') : new Color('#1e2127');
   const wit = Color.white();
   if (fout) {
     tekst(w, 'Uren', Font.boldSystemFont(16), { kleur: wit });
@@ -105,7 +106,7 @@ function bouwWidget(s, familie) {
     tekst(w, (s && s.bericht) || 'Geen gegevens', Font.systemFont(13), { kleur: wit, dim: true }).lineLimit = 3;
     return w;
   }
-  tekst(w, s.loopt ? 'Klok loopt' : 'Uren', Font.boldSystemFont(15), { kleur: wit });
+  tekst(w, s.vraag ? 'Nog aan het werk?' : s.loopt ? 'Klok loopt' : 'Uren', Font.boldSystemFont(15), { kleur: wit });
   w.addSpacer();
   if (s.loopt) {
     timer(w, s.start, Font.boldSystemFont(28), wit);

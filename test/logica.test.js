@@ -89,3 +89,14 @@ test('systeemprompt bevat datum en projecten', () => {
   assert.match(p, /Vandaag is dinsdag 2026-12-01 en het is 10:00/);
   assert.match(p, /"project_id":"p1"/);
 });
+
+test('server: vraag na 17:30 Nederlandse tijd, ook in de zomer', () => {
+  const e = { start: '2026-12-07T07:30:00Z', eind: null }; // 08:30 NL
+  assert.equal(L.moetVragen(e, new Date('2026-12-07T16:29:00Z')), false); // 17:29 NL
+  assert.equal(L.moetVragen(e, new Date('2026-12-07T16:30:00Z')), true);  // 17:30 NL
+  const zomer = { start: '2027-07-01T06:30:00Z', eind: null };
+  assert.equal(L.moetVragen(zomer, new Date('2027-07-01T15:29:00Z')), false);
+  assert.equal(L.moetVragen(zomer, new Date('2027-07-01T15:30:00Z')), true);
+  assert.equal(L.moetVragen({ ...e, bevestigd_op: '2026-12-07T16:40:00Z' }, new Date('2026-12-07T20:00:00Z')), false);
+  assert.equal(L.moetVragen(e, new Date('2026-12-08T06:00:00Z')), true); // vergeten sinds gisteren
+});

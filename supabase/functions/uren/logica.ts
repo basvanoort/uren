@@ -235,3 +235,24 @@ ${JSON.stringify(projecten.map((p) => ({ project_id: p.id, klant: p.klant, proje
 
 Zet begrepen op false als de zin geen urenregistratie is of als bij werk de tijden en de duur ontbreken terwijl hele_dag false is, en leg in vraag in één korte zin uit wat je mist.`;
 }
+
+// Zelfde regel als moetVragen in web/js/calc.js, maar in Nederlandse tijd op de server.
+export const VRAAG_GRENS = "17:30";
+
+export function laatsteGrens(nu = new Date(), grens = VRAAG_GRENS): Date {
+  const vandaag = new Date(lokaalNaarUtc(nuLokaal(nu).datum, grens));
+  if (nu >= vandaag) return vandaag;
+  const d = new Date(`${nuLokaal(nu).datum}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return new Date(lokaalNaarUtc(d.toISOString().slice(0, 10), grens));
+}
+
+export function moetVragen(
+  e: { start: string | null; eind: string | null; bevestigd_op?: string | null } | null,
+  nu = new Date(), grens = VRAAG_GRENS,
+): boolean {
+  if (!e || !e.start || e.eind) return false;
+  const g = laatsteGrens(nu, grens);
+  if (new Date(e.start) >= g) return false;
+  return !(e.bevestigd_op && new Date(e.bevestigd_op) >= g);
+}
