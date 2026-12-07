@@ -12,13 +12,14 @@
 //   push-klok { user_id }         (alleen de databasetrigger bij in- en uitklokken)
 //   status        -> { loopt, vraag, start, sinds, project, vandaag_min, vandaag }   voor de widget
 //   herinner-alle                 (alleen de taak om 17:30: vraagt "nog aan het werk?" bij een lopende klok)
+//   ochtend-alle                  (alleen de taak om 08:30: vraagt "al aan het werk?" als er nog niets is)
 // Elk antwoord heeft een veld "bericht" dat een opdracht direct kan tonen of voorlezen.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import {
   type Concept, lokaalNaarUtc, normaliseer, nuLokaal, plusDag, type Project, type Ruw,
-  moetVragen, type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
+  moetOchtendVragen, moetVragen, type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
 } from "./logica.ts";
 import { controleerToken, MAP, PCLOUD_HOSTS, zetBackup } from "./pcloud.ts";
 import { maakVapidSleutels, stuurPush, type VapidSleutels } from "./webpush.ts";
@@ -295,6 +296,33 @@ async function herinnerAlle() {
   return { bericht: `${n} herinnering(en) verstuurd.` };
 }
 
+// Gegevens voor de ochtendvraag van één gebruiker.
+async function ochtendGegevens(userId: string) {
+  const vandaag = nuLokaal().datum;
+  const [{ data: entries }, { data: contracten }, { data: inst }] = await Promise.all([
+    db.from("entries").select("datum, start, eind").eq("user_id", userId).or(`datum.eq.${vandaag},eind.is.null`),
+    db.from("contract_perioden").select("geldig_vanaf, geldig_tot, norm_min").eq("user_id", userId),
+    db.from("instellingen").select("ochtend_beantwoord").eq("user_id", userId).maybeSingle(),
+  ]);
+  return { entries: entries ?? [], contracten: contracten ?? [], beantwoord: inst?.ochtend_beantwoord ?? null };
+}
+
+// Om 08:30 Nederlandse tijd: een melding voor wie vandaag een werkdag heeft en nog niets registreerde.
+async function ochtendAlle() {
+  const tijd = nuLokaal().hhmm;
+  if (tijd < "08:30" || tijd >= "08:45") return { bericht: `Niet het moment (${tijd}).` };
+  const { data: abos } = await db.from("push_abonnementen").select("user_id");
+  let n = 0;
+  for (const userId of new Set((abos ?? []).map((a) => a.user_id))) {
+    if (!moetOchtendVragen(await ochtendGegevens(userId))) continue;
+    n += await stuurNaarApparaten(userId, {
+      loopt: false, vraag: "ochtend", titel: "Ben je al aan het werk?",
+      tekst: "En vergeten in te checken? Tik om te antwoorden.",
+    });
+  }
+  return { bericht: `${n} ochtendvraag/vragen verstuurd.` };
+}
+
 async function backupAlle() {
   const { data, error } = await db.from("backup_koppeling").select("*");
   if (error) throw new Error(error.message);
@@ -310,10 +338,11 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return antwoord({ bericht: "Gebruik POST." }, 405);
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.actie === "backup-alle" || body.actie === "push-klok" || body.actie === "herinner-alle") {
+    if (["backup-alle", "push-klok", "herinner-alle", "ochtend-alle"].includes(body.actie)) {
       if (!(await isNachtTaak(req))) return antwoord({ bericht: "Geen toegang.", fout: true }, 401);
       if (body.actie === "backup-alle") return antwoord(await backupAlle());
       if (body.actie === "herinner-alle") return antwoord(await herinnerAlle());
+      if (body.actie === "ochtend-alle") return antwoord(await ochtendAlle());
       const userId = String(body.user_id ?? "");
       const n = await stuurNaarApparaten(userId, await klokBericht(userId));
       return antwoord({ bericht: `${n} melding(en) verstuurd.` });
@@ -337,7 +366,9 @@ Deno.serve(async (req: Request) => {
       }
       case "bevestig": return antwoord(await bevestig(user, String(body.id ?? "")));
       case "klok": return antwoord(await klok(user, String(body.richting ?? ""), String(body.project ?? "")));
-      case "status": return antwoord({ bericht: "", ...(await klokStand(user.id)) });
+      case "status": return antwoord({
+        bericht: "", ...(await klokStand(user.id)), ochtendvraag: moetOchtendVragen(await ochtendGegevens(user.id)),
+      });
       case "push-sleutel": return antwoord({ bericht: "", sleutel: (await vapid()).publiek });
       case "push-test": {
         const b = await klokBericht(user.id);

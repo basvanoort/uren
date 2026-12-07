@@ -100,3 +100,14 @@ test('server: vraag na 17:30 Nederlandse tijd, ook in de zomer', () => {
   assert.equal(L.moetVragen({ ...e, bevestigd_op: '2026-12-07T16:40:00Z' }, new Date('2026-12-07T20:00:00Z')), false);
   assert.equal(L.moetVragen(e, new Date('2026-12-08T06:00:00Z')), true); // vergeten sinds gisteren
 });
+
+test('server: ochtendvraag om 08:30 Nederlandse tijd op werkdagen', () => {
+  const contracten = [{ geldig_vanaf: '2026-12-01', geldig_tot: null, norm_min: [480, 480, 480, 480, 480, 0, 0] }];
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2026-12-07T07:29:00Z'), contracten }), false); // 08:29 NL
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2026-12-07T07:30:00Z'), contracten }), true);  // 08:30 NL
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2027-06-07T06:30:00Z'), contracten }), true);  // zomer, maandag
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2026-12-05T08:00:00Z'), contracten }), false); // zaterdag
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2026-12-07T07:30:00Z'), contracten, beantwoord: '2026-12-07' }), false);
+  assert.equal(L.moetOchtendVragen({ nu: new Date('2026-12-07T07:30:00Z'), contracten,
+    entries: [{ datum: '2026-12-07', start: '2026-12-07T07:00:00Z', eind: null }] }), false);
+});

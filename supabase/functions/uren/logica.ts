@@ -256,3 +256,17 @@ export function moetVragen(
   if (new Date(e.start) >= g) return false;
   return !(e.bevestigd_op && new Date(e.bevestigd_op) >= g);
 }
+
+// Zelfde regel als moetOchtendVragen in web/js/calc.js, in Nederlandse tijd op de server.
+export function moetOchtendVragen(
+  { nu = new Date(), entries = [], contracten = [], beantwoord = null, van = "08:30", tot = "12:00" }: {
+    nu?: Date; entries?: { datum: string; start: string | null; eind: string | null }[];
+    contracten?: Contract[]; beantwoord?: string | null; van?: string; tot?: string;
+  },
+): boolean {
+  const { datum, hhmm } = nuLokaal(nu);
+  if (hhmm < van || hhmm >= tot) return false;
+  if (beantwoord === datum) return false;
+  if (normVoor(datum, contracten) <= 0) return false;
+  return !entries.some((e) => e.datum === datum || (e.start && !e.eind));
+}

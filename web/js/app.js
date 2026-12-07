@@ -87,8 +87,8 @@ function recenteProjecten() {
 
 // ---------- klokken ----------
 
-async function start(projectId) {
-  const nu = nuMinuut();
+async function start(projectId, vanaf) {
+  const nu = vanaf ? new Date(vanaf) : nuMinuut();
   const e = {
     id: uid(), datum: C.datumVan(nu), type: 'werk', start: nu.toISOString(), eind: null,
     duur_min: null, pauze_min: 0, locatie: null, notitie: '', bron: 'app',
@@ -396,10 +396,27 @@ function render() {
   vraagNogAanHetWerk();
 }
 
+// Ochtendvraag na 08:30 op een werkdag zonder registratie (zie C.moetOchtendVragen).
+function vraagAlAanHetWerk() {
+  if ($('#dlg').open) return;
+  if (!C.moetOchtendVragen({ entries: S.entries, contracten: S.contract_perioden, beantwoord: S.instellingen[0]?.ochtend_beantwoord ?? null })) return;
+  const begin = standaarddag().start; // standaard 08:30, in te stellen onder Beheer → Standaarddag
+  const startOm = new Date(`${C.vandaag()}T${begin}:00`);
+  const kanStandaard = /^\d\d:\d\d$/.test(begin) && startOm < new Date();
+  $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+    <h1 style="margin-top:0">Ben je al aan het werk en vergeten in te checken?</h1>
+    <div style="display:grid;gap:8px;margin-top:16px">
+      <button type="button" data-act="dlg-ochtend-nee">Nee</button>
+      <button type="button" class="start" data-act="dlg-ochtend-ja">Ja, start nu</button>
+      ${kanStandaard ? `<button type="button" class="start" data-act="dlg-ochtend-om" data-tijd="${startOm.toISOString()}">Ja, ik ben om ${begin} begonnen</button>` : ''}
+    </div></form>`;
+  $('#dlg').showModal();
+}
+
 // Na 17:30 met een lopende klok: vraag of je nog aan het werk bent (zie C.moetVragen).
 function vraagNogAanHetWerk() {
   const l = lopend();
-  if (!l || !C.moetVragen(l) || $('#dlg').open) return;
+  if (!l || !C.moetVragen(l) || $('#dlg').open) return vraagAlAanHetWerk();
   const grens = C.laatsteGrens();
   const eind = standaarddag().eind; // standaard 17:00
   const stopOm = new Date(`${C.datumVan(grens)}T${eind}:00`);
@@ -751,6 +768,13 @@ const acties = {
     if (!confirm('pCloud ontkoppelen? Er worden dan geen nachtelijke back-ups meer gemaakt. Bestaande back-ups blijven in pCloud staan.')) return 'geen-render';
     backup = { ...backup, bezig: 'Ontkoppelen…', melding: '' }; render(); backupVraag('backup-ontkoppel'); return 'geen-render';
   },
+  async 'dlg-ochtend-nee'() {
+    $('#dlg').close();
+    await bewaar('instellingen', { ...(S.instellingen[0] || { id: uid(), klok_meldingen: true }), ochtend_beantwoord: C.vandaag() });
+    render();
+  },
+  async 'dlg-ochtend-ja'() { $('#dlg').close(); await start(); render(); },
+  async 'dlg-ochtend-om'(d) { $('#dlg').close(); await start(null, d.tijd); render(); },
   async 'dlg-nog-ja'() { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, bevestigd_op: new Date().toISOString() }); render(); },
   async 'dlg-nog-nee'() { $('#dlg').close(); await stop(); render(); },
   async 'dlg-nog-om'(d) { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, eind: d.tijd }); render(); },

@@ -71,6 +71,11 @@ test('na 17:30 zonder antwoord: de widget stelt de vraag', async () => {
   assert.equal(klein.widget.backgroundColor.hex, '#b25e09');
 });
 
+test('ochtendvraag in de widget', async () => {
+  const log = await draai({ familie: 'accessoryRectangular', status: { ...gestopt, ochtendvraag: true } });
+  assert.deepEqual(log.teksten.map((t) => t.inhoud), ['⚠︎ Al aan het werk?', 'Nog niet ingecheckt · tik om te antwoorden']);
+});
+
 test('vergrendelscherm, rechthoek, geen klok', async () => {
   const log = await draai({ familie: 'accessoryRectangular', status: gestopt });
   assert.equal(log.timers.length, 0);

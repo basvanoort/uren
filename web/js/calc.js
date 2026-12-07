@@ -114,3 +114,15 @@ export function moetVragen(entry, nu = new Date(), grens = '17:30') {
   if (new Date(entry.start) >= g) return false;
   return !(entry.bevestigd_op && new Date(entry.bevestigd_op) >= g);
 }
+
+// Ochtendvraag "Ben je al aan het werk en vergeten in te checken?": op een dag met normuren,
+// tussen 'van' (08:30) en 12:00, als er vandaag nog niets geregistreerd is, er geen klok loopt
+// en je vandaag nog geen "Nee" hebt gezegd.
+export function moetOchtendVragen({ nu = new Date(), entries = [], contracten = [], beantwoord = null, van = '08:30', tot = '12:00' }) {
+  const dag = datumVan(nu);
+  const hhmm = `${pad(nu.getHours())}:${pad(nu.getMinutes())}`;
+  if (hhmm < van || hhmm >= tot) return false;
+  if (beantwoord === dag) return false;
+  if (normMin(dag, contracten) <= 0) return false;
+  return !entries.some((e) => e.datum === dag || (e.start && !e.eind));
+}

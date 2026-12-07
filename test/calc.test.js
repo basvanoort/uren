@@ -86,3 +86,17 @@ test('vraag "nog aan het werk?" na 17:30', () => {
   // avondwerk na 17:30 gestart: niet vragen
   assert.equal(C.moetVragen({ ...e, start: '2026-12-07T19:00:00' }, new Date('2026-12-07T21:00:00')), false);
 });
+
+test('ochtendvraag om 08:30 op werkdagen', () => {
+  const ma = (t) => new Date(`2026-12-07T${t}:00`); // maandag
+  const basis = { contracten: contract, entries: [] };
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('08:29') }), false);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('08:30') }), true);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('11:59') }), true);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('12:00') }), false);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: new Date('2026-12-05T09:00:00') }), false); // zaterdag
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), beantwoord: '2026-12-07' }), false);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), beantwoord: '2026-12-04' }), true);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), entries: [{ datum: '2026-12-07', type: 'verlof' }] }), false);
+  assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), entries: [{ datum: '2026-12-06', start: '2026-12-06T20:00:00', eind: null }] }), false);
+});

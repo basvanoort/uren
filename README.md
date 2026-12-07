@@ -18,6 +18,8 @@ Eén webapp voor iPhone (op het beginscherm) en desktop; data in Supabase (proje
 
 ## Rekenregels
 
+- Om 08:30 op een werkdag zonder registratie stuurt de server een melding "Ben je al aan het werk en
+  vergeten in te checken?" (Nee / Ja, start nu / Ja, begonnen om de starttijd van de standaarddag).
 - Loopt de klok om 17:30 nog, dan stuurt de server een melding "Ben je nog aan het werk?" en stelt de
   app de vraag met de knoppen Ja / Nee, stop nu / Nee, gestopt om de eindtijd van de standaarddag.
 

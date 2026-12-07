@@ -61,7 +61,7 @@ function bouwWidget(s, familie) {
 
   if (familie === 'accessoryInline') {
     if (fout) w.addText('Uren: geen gegevens');
-    else w.addText(s.vraag ? `⚠︎ Nog aan het werk? Klok loopt sinds ${s.sinds}` : s.loopt ? `⏱ Klok loopt sinds ${s.sinds}` : `Uren: ${s.vandaag} vandaag`);
+    else w.addText(!s.loopt && s.ochtendvraag ? '⚠︎ Al aan het werk? Nog niet ingecheckt' : s.vraag ? `⚠︎ Nog aan het werk? Klok loopt sinds ${s.sinds}` : s.loopt ? `⏱ Klok loopt sinds ${s.sinds}` : `Uren: ${s.vandaag} vandaag`);
     return w;
   }
 
@@ -82,6 +82,11 @@ function bouwWidget(s, familie) {
     if (fout) {
       tekst(w, 'Uren', Font.boldSystemFont(13));
       tekst(w, (s && s.bericht) || 'Geen gegevens', Font.systemFont(12), { dim: true });
+      return w;
+    }
+    if (!s.loopt && s.ochtendvraag) {
+      tekst(w, '⚠︎ Al aan het werk?', Font.boldSystemFont(13));
+      tekst(w, 'Nog niet ingecheckt · tik om te antwoorden', Font.systemFont(12), { dim: true });
       return w;
     }
     if (s.loopt) {
