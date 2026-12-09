@@ -9,7 +9,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
 const uid = () => crypto.randomUUID();
 
 const TYPES = { werk: 'Werk', verlof: 'Verlof', ziek: 'Ziek', feestdag: 'Feestdag', compensatie: 'Tijd-voor-tijd opgenomen' };
-const LOCATIES = { '': '—', kantoor: 'Kantoor', thuis: 'Thuis', onderweg: 'Onderweg' };
+// De waarde 'kantoor' is Bergeijk (zo bleven bestaande registraties kloppen toen Krefeld erbij kwam).
+const LOCATIES = { '': '—', kantoor: 'Kantoor Bergeijk', kantoor_krefeld: 'Kantoor Krefeld', thuis: 'Thuis', onderweg: 'Onderweg' };
 const DAGEN = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
 
 let store, sessie;
@@ -296,7 +297,7 @@ function csv() {
   for (const e of entries.sort((a, b) => (a.datum + (a.start || '')).localeCompare(b.datum + (b.start || '')))) {
     const n = netto(e);
     const basis = [e.datum, e.type, e.start ? uur(e.start) : '', e.eind ? uur(e.eind) : '', e.pauze_min || 0, n];
-    const staart = [e.locatie || '', e.notitie || ''];
+    const staart = [e.locatie ? LOCATIES[e.locatie] ?? e.locatie : '', e.notitie || ''];
     const rijen = rijenVan(e.id);
     if (!rijen.length) regels.push([...basis, '', '', '', '', ...staart]);
     for (const r of rijen) {

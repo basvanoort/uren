@@ -73,6 +73,13 @@ test('hele dag gewerkt: standaarddag, anders norm, anders 8 uur', () => {
   assert.equal(L.normaliseer(ruw({ hele_dag: true }), projecten, { standaard: { start: '08:00', eind: '16:30', pauze: 30 } }).entry.start, '08:30');
 });
 
+test('locatie in de samenvatting met weergavenaam', () => {
+  const c = L.normaliseer(ruw({ locatie: 'kantoor_krefeld' }), projecten);
+  assert.match(L.samenvatting(c, projecten), /Kantoor Krefeld/);
+  assert.match(L.systeemPrompt(projecten), /kantoor_krefeld/);
+  assert.deepEqual(L.SCHEMA.properties.locatie.anyOf[0].enum, ['kantoor', 'kantoor_krefeld', 'thuis', 'onderweg']);
+});
+
 test('avondblok over middernacht', () => {
   const c = L.normaliseer(ruw({ start: '22:00', eind: '00:30', pauze_min: 0 }), projecten);
   assert.equal(L.nettoMin(c.entry), 150);

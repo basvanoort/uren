@@ -16,7 +16,7 @@ export type Ruw = {
   eind: string | null;
   duur_min: number | null;
   pauze_min: number;
-  locatie: "kantoor" | "thuis" | "onderweg" | null;
+  locatie: "kantoor" | "kantoor_krefeld" | "thuis" | "onderweg" | null;
   notitie: string;
   projecten: { project_id: string; aandeel_min: number | null; facturabel_min: number | null; facturabel_pct: number | null }[];
 };
@@ -30,6 +30,11 @@ export type Concept = {
     project_id: string; aandeel_pct: number | null; aandeel_min: number | null;
     facturabel_pct: number | null; facturabel_min: number | null;
   }[];
+};
+
+// Weergavenamen van de locaties; de waarde "kantoor" is Bergeijk.
+export const LOCATIES: Record<string, string> = {
+  kantoor: "Kantoor Bergeijk", kantoor_krefeld: "Kantoor Krefeld", thuis: "Thuis", onderweg: "Onderweg",
 };
 
 const ofNull = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
@@ -48,7 +53,7 @@ export const SCHEMA = {
     eind: ofNull({ type: "string", description: "Eindtijd HH:MM, 24-uurs" }),
     duur_min: ofNull({ type: "integer", description: "Alleen als er geen kloktijden genoemd zijn" }),
     pauze_min: { type: "integer" },
-    locatie: ofNull({ type: "string", enum: ["kantoor", "thuis", "onderweg"] }),
+    locatie: ofNull({ type: "string", enum: ["kantoor", "kantoor_krefeld", "thuis", "onderweg"] }),
     notitie: { type: "string" },
     projecten: {
       type: "array",
@@ -187,7 +192,7 @@ export function samenvatting(c: Concept, projecten: Project[]): string {
   if (e.pauze_min) delen.push(`pauze ${e.pauze_min} min`);
   const netto = nettoMin(e);
   if (e.start && netto != null) delen.push(`netto ${fmt(netto)}`);
-  if (e.locatie) delen.push(e.locatie);
+  if (e.locatie) delen.push(LOCATIES[e.locatie] ?? e.locatie);
   for (const r of c.rijen) {
     const p = projecten.find((x) => x.id === r.project_id)!;
     const aandeel = r.aandeel_min != null ? `${fmt(r.aandeel_min)} ` : "";
@@ -223,7 +228,7 @@ Zo lees je de zin:
 - Noemt de gebruiker een hele dag of een gewone werkdag zonder tijden en zonder duur ("hele dag gewerkt", "gewoon gewerkt"), zet dan hele_dag op true en laat start, eind en duur_min leeg; de app vult de standaarddag in. In alle andere gevallen is hele_dag false.
 - pauze_min is 0 als er geen pauze genoemd is.
 - type is "werk", tenzij de gebruiker verlof, ziekte, een feestdag of het opnemen van tijd-voor-tijd of compensatie noemt. Een hele dag verlof, ziek of feestdag heeft geen tijden en geen duur.
-- locatie vul je alleen in als die genoemd is (thuis, kantoor, onderweg).
+- locatie vul je alleen in als die genoemd is: "kantoor" is Kantoor Bergeijk (ook als alleen "kantoor" of "Bergeijk" genoemd wordt), "kantoor_krefeld" is Kantoor Krefeld ("Krefeld", "Duitsland"), verder "thuis" en "onderweg".
 - notitie is een korte omschrijving van het werk als de gebruiker die geeft, anders leeg.
 
 Projecten van de gebruiker:
