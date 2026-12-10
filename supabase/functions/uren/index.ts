@@ -231,7 +231,7 @@ const hhmm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padSta
 
 // Stand van de klok: lopend blok (met project) en vandaag gewerkte minuten, lopend blok tot nu meegeteld.
 async function klokStand(userId: string) {
-  const { data: lopend } = await db.from("entries").select("start, eind, pauze_min, bevestigd_op, verdeling(projecten(naam, klanten(naam)))")
+  const { data: lopend } = await db.from("entries").select("datum, start, eind, pauze_min, bevestigd_op, verdeling(projecten(naam, klanten(naam)))")
     .eq("user_id", userId).is("eind", null).not("start", "is", null).maybeSingle();
   const { data: rijen } = await db.from("entries").select("start, eind, duur_min, pauze_min")
     .eq("user_id", userId).eq("datum", nuLokaal().datum).eq("type", "werk");
@@ -245,7 +245,7 @@ async function klokStand(userId: string) {
   // deno-lint-ignore no-explicit-any
   const project = lopend ? (lopend.verdeling ?? []).map((v: any) => `${v.projecten?.klanten?.naam} · ${v.projecten?.naam}`).join(", ") : "";
   return {
-    loopt: Boolean(lopend), vraag: moetVragen(lopend), start: lopend?.start ?? null, sinds: lopend ? uurLokaal(lopend.start) : null,
+    loopt: Boolean(lopend), vraag: moetVragen(lopend), sinds_eerder: Boolean(lopend && lopend.datum !== nuLokaal().datum), start: lopend?.start ?? null, sinds: lopend ? uurLokaal(lopend.start) : null,
     project, vandaag_min: min, vandaag: hhmm(min),
   };
 }
@@ -300,7 +300,7 @@ async function herinnerAlle() {
 async function ochtendGegevens(userId: string) {
   const vandaag = nuLokaal().datum;
   const [{ data: entries }, { data: contracten }, { data: inst }] = await Promise.all([
-    db.from("entries").select("datum, start, eind").eq("user_id", userId).or(`datum.eq.${vandaag},eind.is.null`),
+    db.from("entries").select("datum, start, eind, bevestigd_op").eq("user_id", userId).or(`datum.eq.${vandaag},eind.is.null`),
     db.from("contract_perioden").select("geldig_vanaf, geldig_tot, norm_min").eq("user_id", userId),
     db.from("instellingen").select("ochtend_beantwoord").eq("user_id", userId).maybeSingle(),
   ]);
@@ -314,7 +314,17 @@ async function ochtendAlle() {
   const { data: abos } = await db.from("push_abonnementen").select("user_id");
   let n = 0;
   for (const userId of new Set((abos ?? []).map((a) => a.user_id))) {
-    if (!moetOchtendVragen(await ochtendGegevens(userId))) continue;
+    const g = await ochtendGegevens(userId);
+    // Klok loopt nog sinds een eerdere dag: waarschuw daarvoor in plaats van de gewone ochtendvraag.
+    const oud = g.entries.find((e) => e.start && !e.eind && e.datum < nuLokaal().datum);
+    if (oud && moetVragen(oud)) {
+      n += await stuurNaarApparaten(userId, {
+        loopt: true, vraag: true, titel: "Je klok loopt nog sinds gisteren",
+        tekst: `Gestart om ${uurLokaal(oud.start)}. Vergeten te stoppen? Tik om de eindtijd te kiezen.`,
+      });
+      continue;
+    }
+    if (!moetOchtendVragen(g)) continue;
     n += await stuurNaarApparaten(userId, {
       loopt: false, vraag: "ochtend", titel: "Ben je al aan het werk?",
       tekst: "En vergeten in te checken? Tik om te antwoorden.",

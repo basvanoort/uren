@@ -418,10 +418,24 @@ function vraagAlAanHetWerk() {
 function vraagNogAanHetWerk() {
   const l = lopend();
   if (!l || !C.moetVragen(l) || $('#dlg').open) return vraagAlAanHetWerk();
-  const grens = C.laatsteGrens();
   const eind = standaarddag().eind; // standaard 17:00
-  const stopOm = new Date(`${C.datumVan(grens)}T${eind}:00`);
+  const stopOm = new Date(`${l.datum}T${eind}:00`); // eindtijd op de dag waarop de klok startte
   const kanStandaard = /^\d\d:\d\d$/.test(eind) && stopOm > new Date(l.start) && stopOm < new Date();
+  if (l.datum !== C.vandaag()) {
+    // Klok loopt sinds een eerdere dag: vrijwel altijd vergeten te stoppen. Geen "Ja" bovenaan,
+    // zodat je hem niet per ongeluk verlengt als je denkt dat het de ochtendvraag is.
+    const dag = esc(dagLabel(l.datum, { weekday: 'long', day: 'numeric', month: 'long' }));
+    $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+      <h1 style="margin-top:0">Je klok loopt nog sinds ${dag}, ${uur(l.start)}</h1>
+      <p class="zacht" style="margin:0 0 16px">Dat is ${C.fmt(netto(l))}. Waarschijnlijk ben je vergeten te stoppen. Wanneer ben je gestopt?</p>
+      <div style="display:grid;gap:8px">
+        ${kanStandaard ? `<button type="button" class="stop" data-act="dlg-nog-om" data-tijd="${stopOm.toISOString()}">Op ${dag} om ${eind}</button>` : ''}
+        <button type="button" ${kanStandaard ? '' : 'class="stop"'} data-act="dlg-nog-anders">Andere eindtijd kiezen…</button>
+        <button type="button" data-act="dlg-nog-ja">Ik werk sinds ${dag} door</button>
+      </div></form>`;
+    $('#dlg').showModal();
+    return;
+  }
   $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
     <h1 style="margin-top:0">Ben je nog aan het werk?</h1>
     <p class="zacht" style="margin:0 0 16px">De klok loopt sinds ${uur(l.start)}${l.datum !== C.vandaag() ? ` (${esc(dagLabel(l.datum))})` : ''}: ${C.fmt(netto(l))}.</p>
@@ -779,6 +793,7 @@ const acties = {
   async 'dlg-nog-ja'() { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, bevestigd_op: new Date().toISOString() }); render(); },
   async 'dlg-nog-nee'() { $('#dlg').close(); await stop(); render(); },
   async 'dlg-nog-om'(d) { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, eind: d.tijd }); render(); },
+  'dlg-nog-anders'() { $('#dlg').close(); const l = lopend(); if (l) openDlg(l); return 'geen-render'; },
   'dlg-sluit'() { $('#dlg').close(); },
   'dlg-bewaar'() { return bewaarDlg(); },
   async 'entry-weg'() { $('#dlg').close(); await verwijder('entries', dlg.e.id); },

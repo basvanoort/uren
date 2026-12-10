@@ -90,7 +90,7 @@ function bouwWidget(s, familie) {
       return w;
     }
     if (s.loopt) {
-      tekst(w, s.vraag ? '⚠︎ Nog aan het werk?' : `⏱ Klok loopt · sinds ${s.sinds}`, Font.boldSystemFont(13));
+      tekst(w, s.vraag ? (s.sinds_eerder ? '⚠︎ Loopt nog sinds gisteren' : '⚠︎ Nog aan het werk?') : `⏱ Klok loopt · sinds ${s.sinds}`, Font.boldSystemFont(13));
       timer(w, s.start, Font.boldSystemFont(20));
       if (s.vraag) tekst(w, `sinds ${s.sinds} · tik om te antwoorden`, Font.systemFont(12), { dim: true });
       else if (s.project) tekst(w, s.project, Font.systemFont(12), { dim: true });
