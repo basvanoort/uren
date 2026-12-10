@@ -1,6 +1,7 @@
 // Opslag achter één kleine interface, zodat de app niet weet waar de data staat.
 //   laad() -> { klanten, projecten, entries, verdeling, contract_perioden }
 //   bewaar(tabel, rij), verwijder(tabel, id)
+//   wijzigLopend(id, velden) -> true als gelukt; past alleen een registratie aan die nog loopt (eind leeg)
 //   sessie(), login(email, wachtwoord), registreer(email, wachtwoord), logout()
 //   functie(body) -> antwoord van de Edge Function 'uren' (spraak); functieUrl voor Siri-opdrachten
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
@@ -32,6 +33,14 @@ function lokaleStore() {
       const i = data[tabel].findIndex((r) => r.id === rij.id);
       if (i < 0) data[tabel].push(rij); else data[tabel][i] = rij;
       schrijf(data);
+    },
+    async wijzigLopend(id, velden) {
+      const data = lees();
+      const rij = data.entries.find((r) => r.id === id);
+      if (!rij || rij.eind) return false;
+      Object.assign(rij, velden);
+      schrijf(data);
+      return true;
     },
     async verwijder(tabel, id) {
       const data = lees();
@@ -74,6 +83,12 @@ async function supabaseStore() {
       return Object.fromEntries(TABELLEN.map((t, i) => [t, lijsten[i]]));
     },
     async bewaar(tabel, rij) { ok(await sb.from(tabel).upsert(rij)); },
+    // Alleen de genoemde velden, en alleen zolang de klok nog loopt: zo kan een verouderde
+    // stand in de app nooit een eindtijd overschrijven die intussen ergens anders is gezet.
+    async wijzigLopend(id, velden) {
+      const rijen = ok(await sb.from('entries').update(velden).eq('id', id).is('eind', null).select('id'));
+      return rijen.length > 0;
+    },
     async verwijder(tabel, id) { ok(await sb.from(tabel).delete().eq('id', id)); },
   };
 }

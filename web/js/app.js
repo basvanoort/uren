@@ -48,6 +48,21 @@ async function bewaar(tabel, rij) {
   if (i < 0) S[tabel].push(rij); else S[tabel][i] = rij;
   try { await store.bewaar(tabel, rij); } catch (e) { meld(e); S = await store.laad(); }
 }
+// Wijzigt alleen de opgegeven velden van een lopende klok. Was die intussen al gestopt
+// (bijv. op een ander apparaat), dan gebeurt er niets en wordt de actuele stand opgehaald.
+async function wijzigLopend(id, velden) {
+  let gelukt = false;
+  try { gelukt = await store.wijzigLopend(id, velden); } catch (e) { meld(e); }
+  if (gelukt) {
+    const rij = S.entries.find((r) => r.id === id);
+    if (rij) Object.assign(rij, velden);
+  } else {
+    try { S = await store.laad(); } catch { /* geen verbinding */ }
+    toon('Deze klok was intussen al gestopt. De actuele stand is opgehaald.');
+  }
+  return gelukt;
+}
+
 async function verwijder(tabel, id) {
   S[tabel] = S[tabel].filter((r) => r.id !== id);
   if (tabel === 'entries') S.verdeling = S.verdeling.filter((r) => r.entry_id !== id);
@@ -105,7 +120,7 @@ async function koppel(entryId, projectId) {
 }
 async function stop() {
   const e = lopend();
-  if (e) await bewaar('entries', { ...e, eind: nuMinuut().toISOString() });
+  if (e) await wijzigLopend(e.id, { eind: nuMinuut().toISOString() });
 }
 
 // ---------- schermen ----------
@@ -404,7 +419,7 @@ function vraagAlAanHetWerk() {
   const begin = standaarddag().start; // standaard 08:30, in te stellen onder Beheer → Standaarddag
   const startOm = new Date(`${C.vandaag()}T${begin}:00`);
   const kanStandaard = /^\d\d:\d\d$/.test(begin) && startOm < new Date();
-  $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+  $('#dlg').innerHTML = `<form method="dialog" data-vraag tabindex="-1" autofocus style="outline:none">
     <h1 style="margin-top:0">Ben je al aan het werk en vergeten in te checken?</h1>
     <div style="display:grid;gap:8px;margin-top:16px">
       <button type="button" data-act="dlg-ochtend-nee">Nee</button>
@@ -425,7 +440,7 @@ function vraagNogAanHetWerk() {
     // Klok loopt sinds een eerdere dag: vrijwel altijd vergeten te stoppen. Geen "Ja" bovenaan,
     // zodat je hem niet per ongeluk verlengt als je denkt dat het de ochtendvraag is.
     const dag = esc(dagLabel(l.datum, { weekday: 'long', day: 'numeric', month: 'long' }));
-    $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+    $('#dlg').innerHTML = `<form method="dialog" data-vraag tabindex="-1" autofocus style="outline:none">
       <h1 style="margin-top:0">Je klok loopt nog sinds ${dag}, ${uur(l.start)}</h1>
       <p class="zacht" style="margin:0 0 16px">Dat is ${C.fmt(netto(l))}. Waarschijnlijk ben je vergeten te stoppen. Wanneer ben je gestopt?</p>
       <div style="display:grid;gap:8px">
@@ -436,7 +451,7 @@ function vraagNogAanHetWerk() {
     $('#dlg').showModal();
     return;
   }
-  $('#dlg').innerHTML = `<form method="dialog" tabindex="-1" autofocus style="outline:none">
+  $('#dlg').innerHTML = `<form method="dialog" data-vraag tabindex="-1" autofocus style="outline:none">
     <h1 style="margin-top:0">Ben je nog aan het werk?</h1>
     <p class="zacht" style="margin:0 0 16px">De klok loopt sinds ${uur(l.start)}${l.datum !== C.vandaag() ? ` (${esc(dagLabel(l.datum))})` : ''}: ${C.fmt(netto(l))}.</p>
     <div style="display:grid;gap:8px">
@@ -790,9 +805,9 @@ const acties = {
   },
   async 'dlg-ochtend-ja'() { $('#dlg').close(); await start(); render(); },
   async 'dlg-ochtend-om'(d) { $('#dlg').close(); await start(null, d.tijd); render(); },
-  async 'dlg-nog-ja'() { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, bevestigd_op: new Date().toISOString() }); render(); },
+  async 'dlg-nog-ja'() { $('#dlg').close(); const l = lopend(); if (l) await wijzigLopend(l.id, { bevestigd_op: new Date().toISOString() }); render(); },
   async 'dlg-nog-nee'() { $('#dlg').close(); await stop(); render(); },
-  async 'dlg-nog-om'(d) { $('#dlg').close(); const l = lopend(); if (l) await bewaar('entries', { ...l, eind: d.tijd }); render(); },
+  async 'dlg-nog-om'(d) { $('#dlg').close(); const l = lopend(); if (l) await wijzigLopend(l.id, { eind: d.tijd }); render(); },
   'dlg-nog-anders'() { $('#dlg').close(); const l = lopend(); if (l) openDlg(l); return 'geen-render'; },
   'dlg-sluit'() { $('#dlg').close(); },
   'dlg-bewaar'() { return bewaarDlg(); },
@@ -861,7 +876,7 @@ document.addEventListener('focusout', async (ev) => {
   if (!l || !el.value || el.value === el.dataset.oud) return render();
   const nieuw = new Date(`${l.datum}T${el.value}:00`);
   if (nieuw > new Date()) { toon('De starttijd kan niet in de toekomst liggen.'); return render(); }
-  await bewaar('entries', { ...l, start: nieuw.toISOString() });
+  await wijzigLopend(l.id, { start: nieuw.toISOString() });
   render();
 });
 
@@ -914,8 +929,13 @@ await begin();
 laadPushAbo().then(() => { if (tab === 'beheer') render(); });
 
 // Terug naar de app (bijv. na inklokken via Siri): gegevens opnieuw ophalen.
+// Een openstaande vraag (17:30, ochtend) wordt gesloten en na het ophalen opnieuw beoordeeld:
+// een vraag van gisteren mag niet beantwoord worden met de stand van gisteren.
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState !== 'visible' || !sessie || $('#dlg').open) return;
+  if (document.visibilityState !== 'visible' || !sessie) return;
+  const vraagOpen = $('#dlg').open && $('#dlg [data-vraag]');
+  if (vraagOpen) $('#dlg').close();
+  else if ($('#dlg').open) return; // bewerkvenster: niet storen
   if (document.activeElement?.matches?.('#scherm input')) return;
   try { S = await store.laad(); } catch { /* geen verbinding: oude stand houden */ }
   render();
