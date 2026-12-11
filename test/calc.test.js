@@ -100,3 +100,17 @@ test('ochtendvraag om 08:30 op werkdagen', () => {
   assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), entries: [{ datum: '2026-12-07', type: 'verlof' }] }), false);
   assert.equal(C.moetOchtendVragen({ ...basis, nu: ma('09:00'), entries: [{ datum: '2026-12-06', start: '2026-12-06T20:00:00', eind: null }] }), false);
 });
+
+test('afronden van kloktijden', () => {
+  const t = (hhmm) => new Date(`2026-12-10T${hhmm}:00`);
+  const hm = (d) => `${C.pad(d.getHours())}:${C.pad(d.getMinutes())}`;
+  assert.equal(hm(C.afronden(t('08:55'))), '09:00');
+  assert.equal(hm(C.afronden(t('08:52'))), '08:45');
+  assert.equal(hm(C.afronden(new Date('2026-12-10T08:52:31'))), '09:00'); // 7,5 min of meer: omhoog
+  assert.equal(hm(C.afronden(t('17:04'))), '17:00');
+  assert.equal(hm(C.afronden(t('17:08'))), '17:15');
+  assert.equal(hm(C.afronden(t('08:57'), 5)), '08:55');
+  assert.equal(hm(C.afronden(t('08:58'), 5)), '09:00');
+  assert.equal(hm(C.afronden(new Date('2026-12-10T08:57:40'), 1)), '08:58');
+  assert.equal(hm(C.afronden(t('23:55'))), '00:00'); // over middernacht
+});

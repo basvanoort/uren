@@ -80,6 +80,12 @@ test('locatie in de samenvatting met weergavenaam', () => {
   assert.deepEqual(L.SCHEMA.properties.locatie.anyOf[0].enum, ['kantoor', 'kantoor_krefeld', 'thuis', 'onderweg']);
 });
 
+test('server: afronden van kloktijden', () => {
+  assert.equal(L.afronden(new Date('2026-12-10T07:55:00Z')).toISOString(), '2026-12-10T08:00:00.000Z'); // 08:55 NL -> 09:00
+  assert.equal(L.afronden(new Date('2026-12-10T16:04:00Z'), 5).toISOString(), '2026-12-10T16:05:00.000Z');
+  assert.equal(L.afronden(new Date('2027-07-01T06:52:00Z')).toISOString(), '2027-07-01T06:45:00.000Z'); // zomer
+});
+
 test('avondblok over middernacht', () => {
   const c = L.normaliseer(ruw({ start: '22:00', eind: '00:30', pauze_min: 0 }), projecten);
   assert.equal(L.nettoMin(c.entry), 150);

@@ -77,7 +77,8 @@ const netto = (e) => C.nettoMin(e, S.contract_perioden);
 const lopend = () => S.entries.find((e) => e.start && !e.eind);
 const uur = (iso) => { const d = new Date(iso); return `${C.pad(d.getHours())}:${C.pad(d.getMinutes())}`; };
 const isoVan = (datum, hhmm) => new Date(`${datum}T${hhmm}:00`).toISOString();
-const nuMinuut = () => { const d = new Date(); d.setSeconds(0, 0); return d; };
+// Tijdstip voor in- en uitklokken, afgerond volgens Beheer → Afronding (standaard 15 minuten).
+const nuMinuut = () => C.afronden(new Date(), S.instellingen[0]?.afronding_min ?? 15);
 const dagLabel = (datum, opties = { weekday: 'short', day: 'numeric', month: 'short' }) =>
   new Date(`${datum}T12:00:00`).toLocaleDateString('nl-NL', opties);
 const kleur = (min) => (min > 0 ? 'plus' : min < 0 ? 'min' : '');
@@ -120,7 +121,8 @@ async function koppel(entryId, projectId) {
 }
 async function stop() {
   const e = lopend();
-  if (e) await wijzigLopend(e.id, { eind: nuMinuut().toISOString() });
+  // Na afronden nooit vóór de start (bijv. 8:55 ingeklokt -> 9:00, en om 8:58 alweer gestopt).
+  if (e) await wijzigLopend(e.id, { eind: new Date(Math.max(nuMinuut(), new Date(e.start))).toISOString() });
 }
 
 // ---------- schermen ----------
@@ -365,6 +367,13 @@ function schermBeheer() {
         <div class="norm7" style="margin:8px 0 14px">${DAGEN.map((d, i) =>
           `<label>${d}<input inputmode="decimal" value="${c.norm_min[i] / 60}" data-tabel="contract_perioden" data-id="${c.id}" data-norm="${i}"></label>`).join('')}</div>`).join('')}
       <button data-act="contract-nieuw">Nieuwe periode vanaf vandaag</button>
+    </div>
+    <h2>Afronding</h2>
+    <div class="kaart">
+      <label>In- en uitkloktijden afronden op
+        <select id="afronding">${[[15, 'kwartier (8:53 wordt 9:00)'], [5, '5 minuten (8:53 wordt 8:55)'], [1, 'niet afronden']].map(([w, t]) =>
+          `<option value="${w}" ${(S.instellingen[0]?.afronding_min ?? 15) === w ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <p class="zacht" style="font-size:.85rem;margin:8px 0 0">Naar de dichtstbijzijnde tijd. Geldt voor de app, Siri en klokken op locatie; tijden die je zelf invult blijven zoals ze zijn.</p>
     </div>
     <h2>Standaarddag</h2>
     <div class="kaart raster" id="standaarddag">
@@ -836,6 +845,11 @@ document.addEventListener('click', async (ev) => {
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'maand' && el.value) { maand = el.value; return render(); }
+  if (el.id === 'afronding') {
+    const inst = S.instellingen[0];
+    await bewaar('instellingen', { ...(inst || { id: uid(), klok_meldingen: true }), afronding_min: Number(el.value) });
+    return;
+  }
   if (el.id === 'klok-meldingen') {
     const inst = S.instellingen[0];
     await bewaar('instellingen', { ...(inst || { id: uid() }), klok_meldingen: el.checked });

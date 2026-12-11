@@ -275,3 +275,9 @@ export function moetOchtendVragen(
   if (normVoor(datum, contracten) <= 0) return false;
   return !entries.some((e) => e.datum === datum || (e.start && !e.eind));
 }
+
+// Zelfde als afronden in web/js/calc.js: naar het dichtstbijzijnde veelvoud van 'stap' minuten.
+export function afronden(moment: Date, stap = 15): Date {
+  const ms = Math.max(1, stap) * 60000;
+  return new Date(Math.round(moment.getTime() / ms) * ms);
+}

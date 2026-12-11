@@ -19,7 +19,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import {
   type Concept, lokaalNaarUtc, normaliseer, nuLokaal, plusDag, type Project, type Ruw,
-  moetOchtendVragen, moetVragen, type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
+  afronden, moetOchtendVragen, moetVragen, type Standaarddag, samenvatting, SCHEMA, systeemPrompt, zoekProject,
 } from "./logica.ts";
 import { controleerToken, MAP, PCLOUD_HOSTS, zetBackup } from "./pcloud.ts";
 import { maakVapidSleutels, stuurPush, type VapidSleutels } from "./webpush.ts";
@@ -120,15 +120,16 @@ const uurLokaal = (iso: string) => nuLokaal(new Date(iso)).hhmm;
 async function klok(user: { id: string; bron: string }, richting: string, projectTekst: string) {
   const { data: lopend } = await db.from("entries").select("id, start, pauze_min")
     .eq("user_id", user.id).is("eind", null).not("start", "is", null).maybeSingle();
-  const nu = new Date();
-  nu.setSeconds(0, 0);
+  const { data: inst } = await db.from("instellingen").select("afronding_min").eq("user_id", user.id).maybeSingle();
+  const nu = afronden(new Date(), inst?.afronding_min ?? 15);
 
   if (richting === "uit") {
     if (!lopend) return { bericht: "Er loopt geen klok." };
-    const { error } = await db.from("entries").update({ eind: nu.toISOString() }).eq("id", lopend.id);
+    const eind = new Date(Math.max(nu.getTime(), new Date(lopend.start).getTime())); // na afronden nooit vóór de start
+    const { error } = await db.from("entries").update({ eind: eind.toISOString() }).eq("id", lopend.id).is("eind", null);
     if (error) throw new Error(error.message);
-    const min = Math.max(0, Math.round((nu.getTime() - new Date(lopend.start).getTime()) / 60000) - lopend.pauze_min);
-    return { bericht: `Uitgeklokt om ${uurLokaal(nu.toISOString())}. Dit blok: ${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}.` };
+    const min = Math.max(0, Math.round((eind.getTime() - new Date(lopend.start).getTime()) / 60000) - lopend.pauze_min);
+    return { bericht: `Uitgeklokt om ${uurLokaal(eind.toISOString())}. Dit blok: ${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}.` };
   }
   if (richting !== "in") throw new Error("Onbekende richting; gebruik 'in' of 'uit'.");
   if (lopend) return { bericht: `De klok loopt al sinds ${uurLokaal(lopend.start)}.` };

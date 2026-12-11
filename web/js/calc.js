@@ -126,3 +126,12 @@ export function moetOchtendVragen({ nu = new Date(), entries = [], contracten = 
   if (normMin(dag, contracten) <= 0) return false;
   return !entries.some((e) => e.datum === dag || (e.start && !e.eind));
 }
+
+// Afronden van in- en uitkloktijden naar het dichtstbijzijnde veelvoud van 'stap' minuten
+// (8:53 -> 9:00 bij 15). Naar het dichtstbijzijnde, zodat het voor beide kanten eerlijk uitpakt.
+// Nederland heeft een tijdverschil in hele uren, dus afronden op de klok in UTC is hetzelfde
+// als afronden op de Nederlandse klok. stap <= 1: alleen de seconden eraf.
+export function afronden(moment, stap = 15) {
+  const ms = Math.max(1, stap) * 60000;
+  return new Date(Math.round(moment.getTime() / ms) * ms);
+}
