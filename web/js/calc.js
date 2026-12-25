@@ -29,6 +29,13 @@ export function fmt(min) {
 }
 export const fmtSaldo = (min) => (min > 0 ? '+' : '') + fmt(min);
 
+// Uren als decimaal getal met komma, zoals in Auster: 6:15 -> "6,25", 8:10 -> "8,17".
+export function fmtDec(min) {
+  const t = (Math.abs(min) / 60).toFixed(2).replace('.', ',');
+  return `${min < 0 && t !== '0,00' ? '−' : ''}${t}`;
+}
+export const fmtDecSaldo = (min) => (Math.round(min / 0.6) > 0 ? '+' : '') + fmtDec(min);
+
 // "1:30", "1,5", "1.5" of "90m" -> minuten; null als het geen geldige invoer is.
 export function parseDuur(tekst) {
   const t = String(tekst ?? '').trim().replace(',', '.');

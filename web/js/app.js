@@ -154,7 +154,9 @@ function schermVandaag() {
   const l = lopend();
   const vandaagMin = opDatum(dag).reduce((s, e) => s + netto(e), 0);
   const wk = C.saldo(S.entries, S.contract_perioden, C.maandag(dag), C.plusDagen(C.maandag(dag), 6));
-  const tvt = C.tvtSaldo(S.entries, S.contract_perioden, C.plusDagen(dag, -1));
+  // Loopt de klok, dan t/m gisteren (vandaag is nog niet af); anders t/m vandaag.
+  const tvtTot = lopend() ? C.plusDagen(dag, -1) : dag;
+  const tvt = C.tvtSaldo(S.entries, S.contract_perioden, tvtTot);
   const openLijst = S.entries
     .filter((e) => e.datum !== dag && e.eind !== null && C.openMin(e, rijenVan(e.id), S.contract_perioden) > 0)
     .sort((a, b) => b.datum.localeCompare(a.datum));
@@ -181,7 +183,7 @@ function schermVandaag() {
     <div class="tegels">
       <div class="tegel"><small>Vandaag</small><b>${C.fmt(vandaagMin)}</b></div>
       <div class="tegel"><small>Deze week</small><b>${C.fmt(wk.gewerkt)}</b><small>van ${C.fmt(wk.norm)}</small></div>
-      <div class="tegel"><small>Tijd-voor-tijd</small><b class="${kleur(tvt)}">${C.fmtSaldo(tvt)}</b><small>t/m gisteren</small></div>
+      <div class="tegel"><small>Tijd-voor-tijd</small><b class="${kleur(tvt)}">${C.fmtSaldo(tvt)}</b><small>t/m ${tvtTot === dag ? 'vandaag' : 'gisteren'}</small></div>
     </div>
     <div class="kaart">${klok}</div>
     ${lijst.length ? `<h2>Vandaag</h2><div class="kaart">${lijst.map(entryRij).join('')}</div>` : ''}
@@ -201,16 +203,17 @@ function schermWeek() {
   const dag = C.vandaag();
   const eind = C.plusDagen(week, 6);
   const wk = C.saldo(S.entries, S.contract_perioden, week, eind);
-  const dagen = DAGEN.map((_, i) => {
-    const d = C.plusDagen(week, i);
+  // Nieuwste dag bovenaan; in de lopende week alleen t/m vandaag.
+  const volgorde = DAGEN.map((_, i) => C.plusDagen(week, 6 - i)).filter((d) => d <= dag);
+  const dagen = volgorde.map((d) => {
     const lijst = opDatum(d);
     const s = C.saldo(S.entries, S.contract_perioden, d, d);
     const verschil = (s.norm || s.gewerkt) && (d < dag || (d === dag && lijst.length))
-      ? `<span class="${kleur(s.verschil)}">${C.fmtSaldo(s.verschil)}</span>` : '';
+      ? `<span class="${kleur(s.verschil)}">${C.fmtDecSaldo(s.verschil)}</span>` : '';
     const leeg = d < dag && s.norm > 0 && !lijst.length ? '<span class="badge">niet ingevuld</span>' : '';
     return `<div class="kaart">
       <div class="dagkop"><b>${esc(dagLabel(d))}</b> ${leeg}
-        <span class="rij"><span class="zacht">${C.fmt(s.gewerkt)} / ${C.fmt(s.norm)}</span> ${verschil}
+        <span class="rij"><span class="zacht">${C.fmtDec(s.gewerkt)} / ${C.fmtDec(s.norm)}</span> ${verschil}
         <button class="klein" data-act="nieuw" data-datum="${d}" aria-label="Toevoegen">＋</button></span></div>
       ${lijst.map(entryRij).join('')}</div>`;
   });

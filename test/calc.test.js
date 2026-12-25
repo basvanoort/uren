@@ -114,3 +114,13 @@ test('afronden van kloktijden', () => {
   assert.equal(hm(C.afronden(new Date('2026-12-10T08:57:40'), 1)), '08:58');
   assert.equal(hm(C.afronden(t('23:55'))), '00:00'); // over middernacht
 });
+
+test('uren als decimaal getal (zoals Auster)', () => {
+  assert.equal(C.fmtDec(375), '6,25');
+  assert.equal(C.fmtDec(490), '8,17');
+  assert.equal(C.fmtDec(480), '8,00');
+  assert.equal(C.fmtDec(0), '0,00');
+  assert.equal(C.fmtDecSaldo(15), '+0,25');
+  assert.equal(C.fmtDecSaldo(-30), '−0,50');
+  assert.equal(C.fmtDecSaldo(0), '0,00');
+});
